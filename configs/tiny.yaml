@@ -6,12 +6,12 @@ project:
   deterministic: true
 
 data:
-  root: data/demo
-  processed_dir: data/demo
-  train_manifest: data/demo/train.jsonl
-  val_manifest: data/demo/val.jsonl
-  test_manifest: data/demo/test.jsonl
-  version: synthetic-v1
+  root: tests/fixtures/tiny
+  processed_dir: tests/fixtures/tiny
+  train_manifest: tests/fixtures/tiny/train.jsonl
+  val_manifest: tests/fixtures/tiny/val.jsonl
+  test_manifest: tests/fixtures/tiny/test.jsonl
+  version: unit-test-v1
   camera: CAM_FRONT
   navigation_commands: null
   command_fallback: map_context

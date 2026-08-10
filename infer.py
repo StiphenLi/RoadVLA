@@ -31,7 +31,7 @@ def run_inference(
     config_path: str | Path,
     image_path: str | Path,
     command_type: str,
-    checkpoint_path: str | Path | None,
+    checkpoint_path: str | Path,
     ego_x: float = 0.0,
     ego_y: float = 0.0,
     ego_heading: float = 0.0,
@@ -41,16 +41,12 @@ def run_inference(
     device_name: str = "auto",
     precision: str = "auto",
     overrides: list[str] | None = None,
-    allow_random_init: bool = False,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
     dtype = resolve_precision(precision, device)
     model, tokenizer = build_model_and_tokenizer(config)
-    if checkpoint_path is not None:
-        load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
-    elif not allow_random_init:
-        raise ValueError("A checkpoint is required unless --allow-random-init is explicitly passed")
+    load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
     model.to(device)
     model.eval()
 
@@ -111,7 +107,7 @@ def run_inference(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/base.yaml")
-    parser.add_argument("--checkpoint", type=Path, default=None)
+    parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument(
         "--command",
@@ -128,7 +124,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--precision", default="auto", choices=["auto", "fp32", "fp16", "bf16"])
     parser.add_argument("--output", type=Path, default=Path("outputs/inference/prediction.json"))
     parser.add_argument("--visualization", type=Path, default=None)
-    parser.add_argument("--allow-random-init", action="store_true")
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     return parser
 
@@ -149,7 +144,6 @@ def main(argv: list[str] | None = None) -> int:
         device_name=args.device,
         precision=args.precision,
         overrides=args.overrides,
-        allow_random_init=args.allow_random_init,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)

@@ -28,7 +28,6 @@ wandb/
 data/nuscenes/
 data/processed/
 data/cache/
-data/demo/
 models_cache/
 *.pt
 *.pth

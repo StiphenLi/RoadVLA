@@ -40,6 +40,5 @@ déplacement latéral et n'est donc pas scoré.
 ## Profils
 
 `base.yaml` utilise SigLIP/Qwen. `tiny.yaml` garde les mêmes interfaces avec des encodeurs
-locaux pour les tests hors ligne. Dans le jeu synthétique, la commande de scénario est choisie
-avant la génération de la trajectoire, ce qui préserve le sens causal command → target.
+locaux et sert uniquement aux tests unitaires hors ligne.
 

@@ -1,4 +1,4 @@
-"""Train RoadVLA on a processed nuScenes or synthetic manifest."""
+"""Train RoadVLA on a processed nuScenes manifest."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import cast
 import torch
 from torch import nn
 
-from dataset.create_demo_data import create_demo_dataset
 from dataset.nuscenes_dataset import build_dataloaders
 from models.registry import build_model_and_tokenizer, model_summary
 from training.distributed import cleanup_distributed, initialize_distributed
@@ -37,11 +36,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override a config value, e.g. --set training.epochs=2",
     )
     parser.add_argument("--resume", type=Path, default=None)
-    parser.add_argument(
-        "--create-demo",
-        action="store_true",
-        help="Create data/demo first; intended with configs/tiny.yaml",
-    )
     return parser
 
 
@@ -62,19 +56,6 @@ def main(argv: list[str] | None = None) -> int:
             config.project.seed + distributed.rank,
             deterministic=config.project.deterministic,
         )
-        if args.create_demo and distributed.is_main:
-            demo_root = resolve_project_path(config.data.root)
-            create_demo_dataset(
-                demo_root,
-                samples=48,
-                num_waypoints=config.data.num_waypoints,
-                interval=config.data.waypoint_interval,
-                seed=config.project.seed,
-                overwrite=False,
-            )
-        if distributed.enabled:
-            torch.distributed.barrier()
-
         roadvla, tokenizer = build_model_and_tokenizer(config)
         model: nn.Module = roadvla
         model.to(distributed.device)

@@ -25,18 +25,3 @@ Les valeurs d'état ego sont en SI. À zéro, l'API reste valide mais peut
 Le plan open-loop ne doit pas commander directement un véhicule réel sans contrôleur,
 contraintes, perception d'obstacles, supervision et validation de sécurité.
 
-## Démonstration livrée sur trois exemples nuScenes
-
-Le dossier `data/demo-nuscenes/` contient exactement trois images test et un manifeste compact
-avec pose, état ego et trajectoire enregistrée. Le lanceur charge `best.pt` une seule fois,
-exécute les trois exemples et génère les comparaisons visuelles :
-
-```bash
-CUDA_VISIBLE_DEVICES=0 python scripts/run_demo_examples.py
-```
-
-Ouvrez ensuite `outputs/demo-nuscenes/overview.png`. Les fichiers individuels et le résumé JSON
-sont conservés dans le même dossier. Le dataset nuScenes complet n'est pas requis pour cette
-démonstration ; SigLIP et Qwen doivent néanmoins avoir été mis en cache avec
-`python scripts/download_models.py`.
-

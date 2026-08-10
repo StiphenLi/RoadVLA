@@ -25,5 +25,3 @@ jobs:
           python -m compileall -q .
       - name: Unit and integration tests
         run: python -m pytest -q
-      - name: Offline smoke test
-        run: python scripts/smoke_test.py

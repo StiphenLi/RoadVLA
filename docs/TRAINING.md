@@ -34,9 +34,3 @@ faible seulement sur certaines sources peut révéler des annotations de route b
 Les checkpoints sont toujours sélectionnés sur l'ADE. `predictions.jsonl` exporte la commande
 et sa provenance pour permettre une analyse par `command_type` et `command_source`.
 
-## Débogage
-
-Le profil tiny utilise un scénario synthétique causal : le type de commande est fixé avant la
-génération de la cible. Sur-apprenez d'abord 16–32 exemples, puis vérifiez les métriques par
-commande avant de passer à nuScenes.
-

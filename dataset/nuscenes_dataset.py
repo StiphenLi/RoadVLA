@@ -53,8 +53,8 @@ class RoadVLADataset(Dataset[RoadVLASample]):
     """Map-style dataset backed by a validated JSONL manifest.
 
     Images are loaded lazily to keep process startup fast. Geometric augmentation is disabled
-    by default because a camera flip changes traffic handedness and should only be used for
-    synthetic/demo data. If explicitly enabled, y coordinates and yaw labels are mirrored.
+    by default because a camera flip changes traffic handedness. If explicitly enabled for a
+    compatible dataset, y coordinates and yaw labels are mirrored.
     """
 
     def __init__(

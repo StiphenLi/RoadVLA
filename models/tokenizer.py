@@ -13,7 +13,7 @@ from utils.config import LanguageConfig
 
 
 class HashTokenizer:
-    """Deterministic tokenizer for tiny smoke tests.
+    """Deterministic tokenizer for tiny unit tests.
 
     This is intentionally not a language model tokenizer. It provides a stable finite
     vocabulary so CI can exercise the architecture without Hugging Face downloads.

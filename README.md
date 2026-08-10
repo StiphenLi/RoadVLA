@@ -27,7 +27,7 @@ type Perceiver et une tête d'action continue probabiliste.
 - évaluation ADE/FDE, conformité à la commande, erreurs latérale/longitudinale et plausibilité
   cinématique ;
 - export JSONL, rapport HTML et visualisations caméra + vue BEV ;
-- profil tiny hors ligne, données synthétiques, tests unitaires et smoke test de bout en bout ;
+- profil tiny hors ligne pour les tests unitaires rapides ;
 - scripts PowerShell (Windows) et Bash (Linux).
 
 ## Architecture
@@ -64,15 +64,14 @@ limites et licences) est disponible dans [`docs/MODEL_CARD.md`](docs/MODEL_CARD.
 
 ```text
 RoadVLA/
-├── configs/                 configurations base, tiny, debug, LoRA et trainval
-├── data/demo-nuscenes/      trois images test nuScenes et leur vérité terrain
-├── data/                    autres données téléchargées/générées (ignorées par Git)
+├── configs/                 configurations base, tiny, LoRA et trainval
+├── data/                    données téléchargées et prétraitées (ignorées par Git)
 ├── dataset/                 téléchargement, géométrie, preprocessing, Dataset PyTorch
 ├── models/                  vision, Qwen, fusion, tête d'action, loss, checkpoints
 ├── training/                boucle d'entraînement, optimiseur, DDP, callbacks
 ├── evaluation/              métriques, diagnostics, visualisations et rapport
-├── scripts/                 commandes Windows/Linux, vérification et smoke test
-├── tests/                   tests unitaires et intégration tiny
+├── scripts/                 commandes Windows/Linux et vérification
+├── tests/                   tests unitaires
 ├── docs/                    guides approfondis
 ├── train.py                 entraînement
 ├── infer.py                 une image + une commande -> un plan ego
@@ -168,7 +167,6 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available(), tor
 python -m pytest -q
 python -m ruff check .
 python -m mypy .
-python scripts/smoke_test.py
 ```
 
 Téléchargez exclusivement nuScenes mini, vérifiez-le, puis construisez les trois manifests :
@@ -239,30 +237,6 @@ CUDA_VISIBLE_DEVICES=0 python evaluate.py \
 Les checkpoints sont dans `outputs/base/checkpoints/`; les historiques et logs dans
 `outputs/base/`; les résultats d'évaluation dans `outputs/base/evaluation/test/`.
 
-### Démonstration client sur trois images
-
-Le livrable contient seulement trois images `CAM_FRONT` du split test nuScenes mini : suivi de
-voie, virage à gauche et virage à droite. Il ne contient pas les 5,9 Go du dataset complet.
-Après l'installation et `python scripts/download_models.py`, lancez les trois inférences en une
-seule commande :
-
-```bash
-CUDA_VISIBLE_DEVICES=0 python scripts/run_demo_examples.py
-```
-
-Le modèle n'est chargé qu'une fois et les trois exemples sont traités ensemble sur GPU. Les
-résultats apparaissent dans :
-
-- `outputs/demo-nuscenes/overview.png` : planche visuelle des trois résultats ;
-- `outputs/demo-nuscenes/follow-lane.{json,png}` ;
-- `outputs/demo-nuscenes/turn-left.{json,png}` ;
-- `outputs/demo-nuscenes/turn-right.{json,png}` ;
-- `outputs/demo-nuscenes/summary.json` : ADE/FDE par exemple et moyennes.
-
-Chaque graphique superpose la prédiction bleue, la trajectoire nuScenes verte et l'incertitude
-prédite. Les images et métadonnées sources sont dans `data/demo-nuscenes/`; leur intégrité peut
-être vérifiée avec `cd data/demo-nuscenes && sha256sum -c SHA256SUMS`.
-
 ### Résultat du run livré
 
 Le run fourni a effectué 20 époques sur nuScenes mini avec BF16 sur une A100 40 Go. Le
@@ -284,26 +258,6 @@ mini-split ne contient que 251 exemples d'entraînement et une seule scène de t
 détérioration après l'époque 4 montre un sur-apprentissage marqué. Les valeurs complètes et les
 conditions exactes sont dans `outputs/base/evaluation/test/metrics.json` et
 [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
-
-## Vérification rapide sans nuScenes
-
-Le smoke test crée ses fichiers dans un dossier temporaire, construit le modèle tiny, effectue
-un forward/backward, calcule les métriques, sauvegarde et recharge un checkpoint :
-
-```powershell
-python scripts\smoke_test.py
-```
-
-Pour voir un petit entraînement complet :
-
-```powershell
-python -m dataset.create_demo_data --output data/demo --samples 48
-python train.py --config configs/tiny.yaml
-python evaluate.py `
-  --config configs/tiny.yaml `
-  --checkpoint outputs/tiny/checkpoints/best.pt `
-  --split test
-```
 
 ## Télécharger nuScenes mini
 
@@ -625,20 +579,6 @@ La sortie JSON ressemble à :
 }
 ```
 
-Pour tester uniquement le câblage avec le modèle tiny non entraîné :
-
-```powershell
-python -m dataset.create_demo_data --output data/demo --samples 48
-python infer.py `
-  --config configs/tiny.yaml `
-  --image data/demo/images/frame_00000.jpg `
-  --command go_straight `
-  --allow-random-init `
-  --output outputs/inference/tiny-random.json
-```
-
-Une sortie `--allow-random-init` n'a aucune valeur de conduite ; elle ne vérifie que l'API.
-
 ## Tests et qualité
 
 ```powershell
@@ -646,7 +586,6 @@ python -m pytest -q
 python -m ruff check .
 python -m mypy .
 python -m compileall -q .
-python scripts\smoke_test.py
 ```
 
 Les tests ne téléchargent ni nuScenes ni les poids Qwen/SigLIP. Le profil tiny est construit

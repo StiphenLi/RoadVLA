@@ -13,14 +13,6 @@ def test_tiny_config_is_valid(project_root):
     assert config.data.command_fallback == "map_context"
 
 
-def test_debug_inherits_tiny(project_root):
-    config = load_config(project_root / "configs" / "debug.yaml")
-    assert config.model.profile == "tiny"
-    assert config.project.name == "roadvla-debug"
-    assert config.training.epochs == 1
-    assert config.data.batch_size == 2
-
-
 def test_cli_override(project_root):
     config = load_config(
         project_root / "configs" / "tiny.yaml",
