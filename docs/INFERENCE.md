@@ -1,15 +1,16 @@
 # Inférence de planning
 
-`infer.py` exige une commande structurée avec `--command` : `turn_left`, `turn_right`,
-`go_straight`, `follow_lane` ou `stop`. Le script génère le même texte canonique que le dataset,
-encode l'image, la pose et l'état cinématique ego, puis renvoie un plan dans le repère ego courant.
+`infer.py` accepte un texte de navigation avec `--text`, en français ou en anglais, et le
+normalise vers une commande apprise : `turn_left`, `turn_right`, `go_straight`, `follow_lane` ou
+`stop`. Le script génère ensuite le même texte canonique que le dataset, encode l'image, la pose
+et l'état cinématique ego, puis renvoie un plan dans le repère ego courant.
 
 ```bash
 python infer.py \
-  --config configs/trainval.yaml \
-  --checkpoint outputs/trainval/checkpoints/best.pt \
+  --config configs/mini.yaml \
+  --checkpoint outputs/mini/checkpoints/best.pt \
   --image path/to/front.jpg \
-  --command turn_left \
+  --text "Tourne à gauche" \
   --ego-x 412.8 \
   --ego-y 1059.3 \
   --ego-heading 1.57 \
@@ -20,8 +21,10 @@ python infer.py \
   --visualization outputs/inference/result.png
 ```
 
-Pour un checkpoint mini, utilisez `configs/mini.yaml` et le chemin `outputs/mini/...`. La
-configuration doit toujours correspondre à celle qui a construit le checkpoint.
+L'ancienne interface structurée reste disponible avec `--command turn_left`. Utilisez exactement
+une des deux options `--text` ou `--command`. Pour un checkpoint trainval, remplacez la
+configuration et le chemin par `configs/trainval.yaml` et `outputs/trainval/...`. La configuration
+doit toujours correspondre à celle qui a construit le checkpoint.
 
 La sortie JSON conserve l'objet `navigation_command` ainsi que les waypoints, incertitudes et
 contrôles éventuels. `ego-x` et `ego-y` sont les coordonnées globales en mètres et

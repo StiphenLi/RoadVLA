@@ -23,8 +23,10 @@ evaluate.py    évaluation d’un checkpoint
 infer.py       inférence image + commande
 ```
 
-Le dépôt ne contient volontairement ni dataset, ni environnement Python, ni cache de modèles,
-ni checkpoint. Ces éléments sont générés localement et ignorés par Git.
+La version source suivie par Git ne contient volontairement ni dataset, ni environnement Python,
+ni cache de modèles, ni checkpoint. Ces éléments sont générés localement et ignorés par Git.
+Le dossier de travail préparé le 11 août 2026 contient toutefois l'environnement `.venv`,
+nuScenes mini et le run entraîné `outputs/mini` afin de permettre un test immédiat.
 
 ## Deux choix de dataset
 
@@ -35,6 +37,11 @@ ni checkpoint. Ces éléments sont générés localement et ignorés par Git.
 
 nuScenes mini est trop petit pour entraîner un modèle fiable. Pour un modèle final, utilisez
 `configs/trainval.yaml`.
+
+Le checkpoint mini actuellement présent a effectué les 20 époques de `configs/mini.yaml`.
+`best.pt` correspond à l'époque 7 ; son évaluation test est documentée dans
+`outputs/mini/evaluation/test/metrics.json`. Il valide le pipeline complet mais ne remplace pas
+un entraînement trainval pour un usage de recherche exigeant.
 
 ## Prérequis
 
@@ -244,24 +251,26 @@ CUDA_VISIBLE_DEVICES=0 python evaluate.py \
 `visualizations/*.png`. Les métriques incluent ADE, FDE, Miss Rate, conformité à la commande,
 calibration et violations cinématiques.
 
-## Inférence image + commande
+## Inférence image + texte
 
 Utilisez la même configuration que celle du checkpoint :
 
 ```bash
 python infer.py \
-  --config configs/trainval.yaml \
-  --checkpoint outputs/trainval/checkpoints/best.pt \
+  --config configs/mini.yaml \
+  --checkpoint outputs/mini/checkpoints/best.pt \
   --image path/to/front.jpg \
-  --command turn_left \
+  --text "Tourne à gauche" \
   --ego-x 412.8 --ego-y 1059.3 --ego-heading 1.57 \
   --ego-speed 7.2 --device cuda --precision auto \
   --output outputs/inference/result.json \
   --visualization outputs/inference/result.png
 ```
 
-Commandes acceptées : `turn_left`, `turn_right`, `go_straight`, `follow_lane`, `stop`. La
-sortie est en coordonnées ego (`+x` avant, `+y` gauche).
+Le texte doit exprimer l'une des cinq commandes apprises : tourner à gauche/droite, continuer
+tout droit, suivre la voie ou s'arrêter. Le script accepte aussi l'interface structurée
+`--command turn_left`. Il normalise le texte vers la formulation canonique vue pendant
+l'entraînement. La sortie est en coordonnées ego (`+x` avant, `+y` gauche).
 
 ## Vérification du code
 

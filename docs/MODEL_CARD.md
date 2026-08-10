@@ -15,11 +15,13 @@ prédit une trajectoire continue de six secondes dans le repère ego courant.
 | Langage | `Qwen/Qwen2.5-0.5B-Instruct` |
 | Caméra | `CAM_FRONT` |
 | Dataset conseillé | nuScenes `v1.0-trainval` |
-| Checkpoint inclus | aucun |
+| Checkpoint local | `outputs/mini/checkpoints/best.pt` (mini, époque 7/20) |
 | Statut | recherche et simulation uniquement |
 
-Ce dépôt fournit le code reproductible mais pas un modèle entraîné. Après entraînement,
-`best.pt` devient le checkpoint d’inférence et `last.pt` le checkpoint de reprise.
+Le dossier de travail préparé le 11 août 2026 contient un modèle entraîné pendant les 20
+époques de la configuration mini. `best.pt` est le checkpoint d’inférence et `last.pt` le
+checkpoint de reprise. Ces fichiers sont ignorés par Git et doivent être inclus explicitement
+si le projet est copié ou archivé pour un client.
 
 ## Usage prévu
 
@@ -33,13 +35,14 @@ ni garantie anticollision, ni perception multi-capteurs, ni certification de sû
 ## Entrées
 
 - image RGB frontale, redimensionnée à `224 × 224` et normalisée pour SigLIP ;
-- commande parmi `turn_left`, `turn_right`, `go_straight`, `follow_lane`, `stop` ;
+- texte normalisé vers `turn_left`, `turn_right`, `go_straight`, `follow_lane` ou `stop` ;
 - pose globale `[x_m, y_m, heading_rad]` ;
 - état `[speed_mps, acceleration_mps2, yaw_rate_rps]`.
 
-La commande est rendue sous forme canonique puis tokenisée par Qwen. `infer.py` n’accepte pas
-de texte libre arbitraire. Des zéros sont valides pour les champs ego mais peuvent être hors
-distribution par rapport aux données d’entraînement.
+La commande est rendue sous forme canonique puis tokenisée par Qwen. `infer.py` accepte avec
+`--text` des formulations françaises ou anglaises correspondant aux cinq commandes apprises ;
+il ne s'agit pas d'un dialogue libre arbitraire. Des zéros sont valides pour les champs ego mais
+peuvent être hors distribution par rapport aux données d’entraînement.
 
 ## Sorties
 
@@ -109,14 +112,26 @@ longitudinale, cap, vitesse, NLL, couvertures d’incertitude et violations cin�
 résultat de référence n’est annoncé tant qu’un checkpoint trainval n’a pas été entraîné puis
 évalué. Les métriques sont open-loop et ne mesurent pas les réactions en boucle fermée.
 
+Résultats du checkpoint mini local sur les 37 exemples de test :
+
+| Métrique | Valeur |
+|---|---:|
+| ADE | 9,5601 m |
+| FDE | 20,6046 m |
+| Miss Rate | 100 % |
+| Conformité à la commande | 3,57 % |
+
+Ces résultats valident l'exécution technique, mais montrent que nuScenes mini est insuffisant
+pour obtenir un planificateur précis ou bien conditionné par la commande.
+
 ## Inférence
 
 ```bash
 python infer.py \
-  --config configs/trainval.yaml \
-  --checkpoint outputs/trainval/checkpoints/best.pt \
+  --config configs/mini.yaml \
+  --checkpoint outputs/mini/checkpoints/best.pt \
   --image path/to/front.jpg \
-  --command turn_left \
+  --text "Tourne à gauche" \
   --ego-speed 5.0 \
   --device cuda --precision auto \
   --output outputs/inference/result.json \

@@ -1,4 +1,4 @@
-"""Plan an ego trajectory from one image and a structured navigation command."""
+"""Plan an ego trajectory from one image and a navigation text or structured command."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def preprocess_image(path: str | Path, image_size: int) -> torch.Tensor:
 def run_inference(
     config_path: str | Path,
     image_path: str | Path,
-    command_type: str,
+    command_type: str | None,
     checkpoint_path: str | Path,
     ego_x: float = 0.0,
     ego_y: float = 0.0,
@@ -41,6 +41,7 @@ def run_inference(
     device_name: str = "auto",
     precision: str = "auto",
     overrides: list[str] | None = None,
+    instruction_text: str | None = None,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
@@ -51,9 +52,15 @@ def run_inference(
     model.eval()
 
     pixel_values = preprocess_image(image_path, config.data.image_size).to(device)
-    command_type = normalize_command_type(command_type)
-    instruction = render_navigation_instruction("inference", command_type)
-    encoded = tokenizer.batch_encode([instruction], max_length=config.data.max_text_length)
+    if (command_type is None) == (instruction_text is None):
+        raise ValueError("Provide exactly one of command_type or instruction_text")
+    input_text = instruction_text.strip() if instruction_text is not None else None
+    if input_text == "":
+        raise ValueError("instruction_text must not be empty")
+    command_type = normalize_command_type(input_text if input_text is not None else command_type or "")
+    model_instruction = render_navigation_instruction("inference", command_type)
+    displayed_instruction = input_text or model_instruction
+    encoded = tokenizer.batch_encode([model_instruction], max_length=config.data.max_text_length)
     input_ids = encoded["input_ids"].to(device)
     attention_mask = encoded["attention_mask"].to(device)
     ego_state = torch.tensor(
@@ -75,7 +82,8 @@ def run_inference(
         "image": str(Path(image_path).resolve()),
         "navigation_command": {
             "command_type": command_type,
-            "text": instruction,
+            "text": displayed_instruction,
+            "model_text": model_instruction,
             "source": "inference_input",
             "target_independent": True,
         },
@@ -109,10 +117,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="configs/mini.yaml")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
-    parser.add_argument(
+    command_group = parser.add_mutually_exclusive_group(required=True)
+    command_group.add_argument(
         "--command",
-        required=True,
         choices=["turn_left", "turn_right", "go_straight", "follow_lane", "stop"],
+    )
+    command_group.add_argument(
+        "--text",
+        help="Navigation text in a supported English or French form, for example 'Tourne à gauche'",
     )
     parser.add_argument("--ego-speed", type=float, default=0.0)
     parser.add_argument("--ego-x", type=float, default=0.0)
@@ -144,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         device_name=args.device,
         precision=args.precision,
         overrides=args.overrides,
+        instruction_text=args.text,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)
