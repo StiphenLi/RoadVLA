@@ -1,0 +1,15 @@
+_base_: base.yaml
+
+project:
+  name: roadvla-trainval
+  output_dir: outputs/trainval
+
+data:
+  version: v1.0-trainval
+  processed_dir: data/processed/nuscenes-trainval
+  train_manifest: data/processed/nuscenes-trainval/train.jsonl
+  val_manifest: data/processed/nuscenes-trainval/val.jsonl
+  test_manifest: data/processed/nuscenes-trainval/test.jsonl
+
+evaluation:
+  output_dir: outputs/trainval/evaluation

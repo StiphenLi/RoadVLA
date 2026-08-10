@@ -1,0 +1,13 @@
+_base_: tiny.yaml
+
+project:
+  name: roadvla-debug
+  output_dir: outputs/debug
+
+data:
+  batch_size: 2
+
+training:
+  epochs: 1
+  log_every: 1
+

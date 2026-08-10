@@ -1,0 +1,14 @@
+name: roadvla
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pytorch>=2.2
+  - torchvision
+  - pytorch-cuda=12.1
+  - pip:
+      - -r requirements.txt
+

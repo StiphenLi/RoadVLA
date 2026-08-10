@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.test-runtime*/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments and editors
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Runtime artifacts
+outputs/
+checkpoints/
+runs/
+wandb/
+*.log
+
+# Large datasets and downloaded weights
+data/nuscenes/
+data/processed/
+data/cache/
+data/demo/
+models_cache/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Keep directory markers and documentation
+!data/.gitkeep
+!data/README.md
+

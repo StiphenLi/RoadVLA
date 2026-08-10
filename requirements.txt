@@ -1,0 +1,16 @@
+# Core runtime. Install a CUDA-specific PyTorch wheel first when using an NVIDIA GPU.
+torch>=2.2,<3
+torchvision>=0.17,<1
+transformers>=4.45,<6
+accelerate>=0.34,<2
+safetensors>=0.4,<1
+numpy>=1.24,<3
+Pillow>=10,<13
+matplotlib>=3.8,<4
+PyYAML>=6,<7
+tqdm>=4.66,<5
+nuscenes-devkit>=1.1.11,<2
+pyquaternion>=0.9.9,<1
+scipy>=1.10,<2
+tensorboard>=2.15,<3
+peft>=0.12,<1

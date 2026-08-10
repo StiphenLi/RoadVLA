@@ -1,0 +1,14 @@
+_base_: base.yaml
+
+project:
+  name: roadvla-lora
+  output_dir: outputs/lora
+
+model:
+  language:
+    trainable: false
+    unfreeze_last_n_layers: 0
+    use_lora: true
+    lora_rank: 8
+    lora_alpha: 16
+    lora_dropout: 0.05
