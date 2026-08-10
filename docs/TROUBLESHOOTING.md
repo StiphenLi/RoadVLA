@@ -12,6 +12,19 @@ Le manifeste stocke des chemins relatifs. Vérifiez `data.root`, puis lancez
 `dataset.inspect_dataset --strict`. Ne pointez pas `data.root` vers `v1.0-mini` mais vers son
 parent contenant aussi `samples/`.
 
+Avec un dataset placé sur un autre disque, transmettez le même override à chaque commande :
+`--set data.root=/chemin/vers/nuscenes`.
+
+## Téléchargement trainval interrompu
+
+Relancez exactement la même commande. Le fichier `.part` est repris. Si `aria2c` est présent,
+le mode `auto` l'utilise ; forcez le fallback portable avec `--download-tool python`. Ne
+supprimez pas un `.part` valide.
+
+Le volume réseau reste proche de 315 Go même si seules les images `CAM_FRONT` sont conservées,
+car les archives officielles sont compressées globalement. Vérifiez régulièrement l'espace de
+l'emplacement passé à `--archive-dir`.
+
 ## Mauvaise dimension Qwen ou SigLIP
 
 Lors d'un changement de checkpoint, lisez `hidden_size` de son config Hugging Face et mettez à

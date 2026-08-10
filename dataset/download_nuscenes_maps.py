@@ -99,7 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     archive = (args.archive or root.parent / ARCHIVE_NAME).resolve()
     if not archive.is_file() or args.force:
         print(f"Downloading official map expansion from {args.url}")
-        download_with_resume(args.url, archive, retries=max(1, args.retries))
+        download_with_resume(
+            args.url,
+            archive,
+            retries=max(1, args.retries),
+            description="nuScenes maps",
+        )
     else:
         print(f"Using existing archive: {archive}")
 

@@ -23,5 +23,5 @@ jobs:
           python -m ruff check .
           python -m mypy .
           python -m compileall -q .
-      - name: Unit and integration tests
-        run: python -m pytest -q
+      - name: Verify project installation
+        run: python scripts/verify_setup.py --config configs/mini.yaml

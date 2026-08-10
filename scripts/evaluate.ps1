@@ -1,5 +1,5 @@
 param(
-    [string]$Config = "configs/base.yaml",
+    [string]$Config = "configs/mini.yaml",
     [Parameter(Mandatory=$true)][string]$Checkpoint,
     [ValidateSet("train", "val", "test")][string]$Split = "test"
 )

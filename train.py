@@ -27,7 +27,7 @@ LOGGER = get_logger(__name__)
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/base.yaml")
+    parser.add_argument("--config", default="configs/mini.yaml")
     parser.add_argument(
         "--set",
         action="append",

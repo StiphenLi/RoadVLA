@@ -393,9 +393,14 @@ def preprocess(
     dataroot = resolve_project_path(config.data.root)
     output_dir = resolve_project_path(config.data.processed_dir)
     if not (dataroot / config.data.version).is_dir():
+        downloader = (
+            "dataset.download_nuscenes_trainval"
+            if config.data.version == "v1.0-trainval"
+            else "dataset.download_nuscenes_mini"
+        )
         raise FileNotFoundError(
             f"nuScenes tables not found at {dataroot / config.data.version}. "
-            "Run `python -m dataset.download_nuscenes_mini` first."
+            f"Run `python -m {downloader}` first."
         )
     existing = [output_dir / f"{split}.jsonl" for split in ("train", "val", "test")]
     if any(path.exists() for path in existing) and not options.overwrite:
@@ -478,7 +483,7 @@ def preprocess(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/base.yaml")
+    parser.add_argument("--config", default="configs/mini.yaml")
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     parser.add_argument("--min-valid-waypoints", type=int, default=4)
     parser.add_argument("--nearby-object-radius", type=float, default=40.0)

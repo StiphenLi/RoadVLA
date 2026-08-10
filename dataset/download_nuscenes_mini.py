@@ -24,14 +24,14 @@ ARCHIVE_NAME = "v1.0-mini.tgz"
 
 
 class DownloadProgress:
-    def __init__(self, total: int | None, initial: int = 0) -> None:
+    def __init__(self, total: int | None, initial: int = 0, description: str = "Download") -> None:
         self.bar = tqdm(
             total=total,
             initial=initial,
             unit="B",
             unit_scale=True,
             unit_divisor=1024,
-            desc="nuScenes mini",
+            desc=description,
         )
 
     def update(self, size: int) -> None:
@@ -63,6 +63,7 @@ def download_with_resume(
     retries: int = 3,
     timeout: int = 60,
     chunk_size: int = 1024 * 1024,
+    description: str = "Download",
 ) -> Path:
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +83,9 @@ def download_with_resume(
                     partial.unlink(missing_ok=True)
                 remaining = _content_length(response)
                 total = initial + remaining if remaining is not None else None
-                progress = DownloadProgress(total=total, initial=initial)
+                progress = DownloadProgress(
+                    total=total, initial=initial, description=description
+                )
                 mode = "ab" if initial else "wb"
                 try:
                     with partial.open(mode) as output:
@@ -210,7 +213,12 @@ def main(argv: list[str] | None = None) -> int:
         )
     if not archive.is_file() or args.force:
         print(f"Downloading official archive from {args.url}")
-        download_with_resume(args.url, archive, retries=max(1, args.retries))
+        download_with_resume(
+            args.url,
+            archive,
+            retries=max(1, args.retries),
+            description="nuScenes mini",
+        )
     else:
         print(f"Using existing archive: {archive}")
 

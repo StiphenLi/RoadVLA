@@ -39,6 +39,7 @@ déplacement latéral et n'est donc pas scoré.
 
 ## Profils
 
-`base.yaml` utilise SigLIP/Qwen. `tiny.yaml` garde les mêmes interfaces avec des encodeurs
-locaux et sert uniquement aux tests unitaires hors ligne.
+`base.yaml` définit l'architecture SigLIP/Qwen commune. `mini.yaml` l'applique à
+`v1.0-mini`; `trainval.yaml` conserve la même architecture avec les manifests
+`v1.0-trainval`. `lora.yaml` active une adaptation LoRA.
 

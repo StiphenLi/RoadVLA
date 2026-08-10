@@ -75,21 +75,55 @@ Les translations globales futures sont recentrées et tournées dans le repère 
 Les yaws sont déroulés avant interpolation. Les points au-delà de la dernière pose disponible
 répètent la dernière position mais sont marqués invalides et exclus de la loss/métriques.
 
+## Deux tailles prises en charge
+
+### nuScenes mini
+
+Mini permet un contrôle rapide de téléchargement, preprocessing, entraînement et évaluation :
+
+```bash
+python -m dataset.download_nuscenes_mini --root data/nuscenes
+python -m dataset.download_nuscenes_mini --root data/nuscenes --verify-only
+python -m dataset.download_nuscenes_maps --root data/nuscenes
+python -m dataset.preprocess_nuscenes --config configs/mini.yaml
+```
+
+### nuScenes trainval sélectif
+
+Le profil principal conserve les tables, les cartes et uniquement les keyframes `CAM_FRONT` :
+
+```bash
+python -m dataset.download_nuscenes_trainval \
+  --root data/nuscenes \
+  --archive-dir data/nuscenes-archives
+python -m dataset.download_nuscenes_trainval --root data/nuscenes --verify-only
+python -m dataset.download_nuscenes_maps --root data/nuscenes
+python -m dataset.preprocess_nuscenes --config configs/trainval.yaml
+```
+
+Les dix archives compressées transitent tout de même par le réseau, soit environ 315 Go, car
+la compression ne permet pas de récupérer un membre isolé. Elles sont traitées puis supprimées
+l'une après l'autre. Les sweeps, autres caméras, LiDAR et radars ne sont pas conservés.
+
+## Vérification des splits
+
+```bash
+for split in train val test; do
+  python -m dataset.inspect_dataset \
+    "data/processed/nuscenes-trainval/${split}.jsonl" \
+    --root data/nuscenes --waypoints 12 --strict
+done
+```
+
+Pour mini, remplacez `nuscenes-trainval` par `nuscenes-mini`. L'option `--strict` vérifie le
+schéma, les 12 waypoints et l'existence de chaque image.
+
 ## Splits et migration
 
 Les splits restent réalisés par scène. Les anciens manifests `roadvla.frame.v1` doivent être
 recréés : ils ne contiennent aucune provenance permettant de prouver l'indépendance de la
 commande. Utilisez `--overwrite` après avoir choisi la source de commandes v2.
 
-nuScenes mini sert au débogage. Pour `v1.0-trainval`, placez les tables, cartes et images du
-jeu officiel sous `data/nuscenes`, puis exécutez :
-
-```bash
-python -m dataset.preprocess_nuscenes --config configs/trainval.yaml
-python -m dataset.inspect_dataset data/processed/nuscenes-trainval/train.jsonl \
-  --root data/nuscenes --waypoints 12 --strict
-```
-
-Le téléchargement complet exige d'accepter la licence nuScenes ; le dépôt ne contourne pas
-ce mécanisme et n'embarque aucune donnée propriétaire.
+L'utilisation exige d'accepter et de respecter la licence nuScenes ; le dépôt n'embarque
+aucune donnée propriétaire.
 

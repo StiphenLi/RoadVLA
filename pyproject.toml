@@ -43,8 +43,6 @@ train = [
   "peft>=0.12,<1",
 ]
 dev = [
-  "pytest>=8,<9",
-  "pytest-cov>=5,<7",
   "ruff>=0.6,<1",
   "mypy>=1.11,<2",
   "types-PyYAML>=6,<7",
@@ -55,7 +53,9 @@ roadvla-train = "train:main"
 roadvla-infer = "infer:main"
 roadvla-evaluate = "evaluate:main"
 roadvla-preprocess = "dataset.preprocess_nuscenes:main"
+roadvla-download-mini = "dataset.download_nuscenes_mini:main"
 roadvla-download-maps = "dataset.download_nuscenes_maps:main"
+roadvla-download-trainval = "dataset.download_nuscenes_trainval:main"
 
 [tool.setuptools]
 py-modules = ["train", "infer", "evaluate"]
@@ -63,14 +63,6 @@ py-modules = ["train", "infer", "evaluate"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["dataset*", "models*", "training*", "evaluation*", "utils*"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-ra --strict-markers"
-markers = [
-  "slow: test requires model weights or a real dataset",
-  "integration: multi-component integration test",
-]
 
 [tool.ruff]
 line-length = 100

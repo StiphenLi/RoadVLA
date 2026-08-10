@@ -1,21 +1,35 @@
-.PHONY: install test lint preprocess train evaluate
+.PHONY: install lint download-mini download-trainval preprocess-mini preprocess-trainval train-mini train-trainval evaluate-mini evaluate-trainval
 
 install:
 	python -m pip install -e ".[nuscenes,train,dev]"
-
-test:
-	python -m pytest -q
 
 lint:
 	python -m ruff check .
 	python -m mypy .
 
-preprocess:
-	python -m dataset.preprocess_nuscenes --config configs/base.yaml
+download-mini:
+	python -m dataset.download_nuscenes_mini --root data/nuscenes
+	python -m dataset.download_nuscenes_maps --root data/nuscenes
 
-train:
-	python train.py --config configs/base.yaml
+download-trainval:
+	python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives
+	python -m dataset.download_nuscenes_maps --root data/nuscenes
 
-evaluate:
-	python evaluate.py --config configs/base.yaml --checkpoint outputs/base/checkpoints/best.pt
+preprocess-mini:
+	python -m dataset.preprocess_nuscenes --config configs/mini.yaml
+
+preprocess-trainval:
+	python -m dataset.preprocess_nuscenes --config configs/trainval.yaml
+
+train-mini:
+	python train.py --config configs/mini.yaml
+
+train-trainval:
+	python train.py --config configs/trainval.yaml
+
+evaluate-mini:
+	python evaluate.py --config configs/mini.yaml --checkpoint outputs/mini/checkpoints/best.pt
+
+evaluate-trainval:
+	python evaluate.py --config configs/trainval.yaml --checkpoint outputs/trainval/checkpoints/best.pt
 

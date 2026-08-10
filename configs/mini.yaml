@@ -1,0 +1,8 @@
+_base_: base.yaml
+
+project:
+  name: roadvla-mini
+  output_dir: outputs/mini
+
+evaluation:
+  output_dir: outputs/mini/evaluation

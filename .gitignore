@@ -26,9 +26,12 @@ wandb/
 
 # Large datasets and downloaded weights
 data/nuscenes/
+data/nuscenes-archives/
 data/processed/
 data/cache/
 models_cache/
+*.part
+*.aria2
 *.pt
 *.pth
 *.ckpt

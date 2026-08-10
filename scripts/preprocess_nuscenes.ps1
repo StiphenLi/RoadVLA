@@ -1,4 +1,4 @@
-param([string]$Config = "configs/base.yaml", [switch]$Overwrite)
+param([string]$Config = "configs/mini.yaml", [switch]$Overwrite)
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot

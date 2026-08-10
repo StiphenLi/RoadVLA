@@ -38,7 +38,8 @@ def project_checks(root: Path) -> list[Check]:
         "training",
         "evaluation",
         "configs/base.yaml",
-        "configs/tiny.yaml",
+        "configs/mini.yaml",
+        "configs/trainval.yaml",
         "train.py",
         "infer.py",
         "evaluate.py",
@@ -52,7 +53,7 @@ def project_checks(root: Path) -> list[Check]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/base.yaml")
+    parser.add_argument("--config", default="configs/mini.yaml")
     parser.add_argument("--require-dataset", action="store_true")
     return parser
 
