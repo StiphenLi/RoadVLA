@@ -73,6 +73,7 @@ model:
     predict_uncertainty: true
     predict_controls: true
     max_step_distance: 12.0
+    delta_parameterization: signed
 
 training:
   epochs: 20

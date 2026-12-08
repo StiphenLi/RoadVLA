@@ -28,7 +28,7 @@ def path_kinematics(xy: torch.Tensor, interval: float) -> dict[str, torch.Tensor
     acceleration = (speed - previous_speed) / interval
     previous_acceleration = torch.cat([acceleration[:, :1], acceleration[:, :-1]], dim=1)
     jerk = (acceleration - previous_acceleration) / interval
-    heading = torch.atan2(deltas[..., 1], deltas[..., 0].clamp_min(1e-8))
+    heading = torch.atan2(deltas[..., 1], deltas[..., 0])
     previous_heading = torch.cat([torch.zeros_like(heading[:, :1]), heading[:, :-1]], dim=1)
     heading_delta = torch.atan2(
         torch.sin(heading - previous_heading), torch.cos(heading - previous_heading)

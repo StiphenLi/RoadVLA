@@ -38,6 +38,8 @@ _CONFIG_COMPATIBILITY_FIELDS = (
     "model.action_head.num_heads",
     "model.action_head.predict_uncertainty",
     "model.action_head.predict_controls",
+    "model.action_head.max_step_distance",
+    "model.action_head.delta_parameterization",
 )
 
 
@@ -79,6 +81,8 @@ def _validate_config_compatibility(payload: dict[str, Any], model: nn.Module) ->
     mismatches = []
     for path in _CONFIG_COMPATIBILITY_FIELDS:
         saved_value = _nested_value(stored_config, path)
+        if path == "model.action_head.delta_parameterization" and saved_value is None:
+            saved_value = "forward_only"
         current_value = _nested_value(current, path)
         if saved_value != current_value:
             mismatches.append(f"{path}: checkpoint={saved_value!r}, current={current_value!r}")

@@ -38,10 +38,11 @@ nuScenes mini et le run entraîné `outputs/mini` afin de permettre un test imm�
 nuScenes mini est trop petit pour entraîner un modèle fiable. Pour un modèle final, utilisez
 `configs/trainval.yaml`.
 
-Le checkpoint mini actuellement présent a effectué les 20 époques de `configs/mini.yaml`.
-`best.pt` correspond à l'époque 7 ; son évaluation test est documentée dans
-`outputs/mini/evaluation/test/metrics.json`. Il valide le pipeline complet mais ne remplace pas
-un entraînement trainval pour un usage de recherche exigeant.
+Les résultats mini historiques décrivent un entraînement de 20 époques, avec `best.pt` à
+l'époque 7. Ces fichiers ne sont pas inclus dans un clone neuf et ne valident pas les
+corrections actuelles. Le décodage signé nécessite un nouvel entraînement ; voir
+[CORRECTIONS_2026-12-08.md](CORRECTIONS_2026-12-08.md) pour les vérifications réalisées,
+les prérequis et le mode explicite de lecture des anciens checkpoints.
 
 ## Prérequis
 

@@ -199,7 +199,7 @@ def load_external_navigation_commands(
         if not isinstance(payload, Mapping) or not isinstance(payload.get("commands"), Mapping):
             raise ValueError("Navigation command JSON requires a top-level commands mapping")
         default_source_ref = str(payload.get("source_ref", source_path))
-        default_target_independent = bool(payload.get("target_independent", False))
+        default_target_independent = payload.get("target_independent", False)
         keyed_rows = [(str(key), value) for key, value in payload["commands"].items()]
 
     _reject_label_fields(rows if source_path.suffix.lower() == ".jsonl" else payload)
@@ -209,8 +209,8 @@ def load_external_navigation_commands(
             raw = {"command_type": raw}
         if not isinstance(raw, Mapping):
             raise TypeError(f"Navigation command {key!r} must be a string or mapping")
-        target_independent = bool(raw.get("target_independent", default_target_independent))
-        if not target_independent:
+        target_independent = raw.get("target_independent", default_target_independent)
+        if target_independent is not True:
             raise ValueError(
                 f"Navigation command {key!r} must explicitly declare target_independent=true"
             )

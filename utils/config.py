@@ -110,6 +110,7 @@ class ActionHeadConfig:
     predict_uncertainty: bool = True
     predict_controls: bool = True
     max_step_distance: float = 12.0
+    delta_parameterization: str = "signed"
 
 
 @dataclass
@@ -258,6 +259,8 @@ class ExperimentConfig:
             errors.append("action_head.num_layers must be positive")
         if self.model.action_head.max_step_distance <= 0:
             errors.append("action_head.max_step_distance must be positive")
+        if self.model.action_head.delta_parameterization not in {"signed", "forward_only"}:
+            errors.append("action_head.delta_parameterization must be signed or forward_only")
         if not 0.0 <= self.model.action_head.dropout < 1.0:
             errors.append("action_head.dropout must be in [0, 1)")
         if self.training.epochs <= 0:

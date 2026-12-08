@@ -81,7 +81,9 @@ class SiglipVisionEncoder(nn.Module):
             )
         self._configure_trainability(config)
         if config.gradient_checkpointing and hasattr(self.model, "gradient_checkpointing_enable"):
-            self.model.gradient_checkpointing_enable()
+            self.model.gradient_checkpointing_enable(
+                gradient_checkpointing_kwargs={"use_reentrant": False}
+            )
 
     def _configure_trainability(self, config: VisionConfig) -> None:
         for parameter in self.model.parameters():

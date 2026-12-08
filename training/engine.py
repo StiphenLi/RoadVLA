@@ -115,8 +115,9 @@ class Trainer:
                 restore_rng_state(rank_state)
         LOGGER.info("Resumed from %s at epoch %d", checkpoint_path, self.state.epoch)
 
-    def _forward_loss(self, batch: dict[str, Any]):
-        output = self.model(
+    def _forward_loss(self, batch: dict[str, Any], model: nn.Module | None = None):
+        policy = self.model if model is None else model
+        output = policy(
             pixel_values=batch["pixel_values"],
             input_ids=batch["input_ids"],
             attention_mask=batch["attention_mask"],
@@ -200,6 +201,9 @@ class Trainer:
     @torch.inference_mode()
     def validate(self, epoch: int) -> dict[str, float]:
         self.model.eval()
+        # Nonpadding evaluation shards can have unequal lengths (including zero).
+        # Bypass DDP forward buffer broadcasts; synchronize aggregate metrics afterward.
+        validation_model = unwrap_model(self.model)
         losses = MetricLogger()
         trajectory_metrics = TrajectoryMetricAccumulator()
         progress = tqdm(
@@ -211,7 +215,7 @@ class Trainer:
         for batch in progress:
             moved = move_to_device(batch, self.device)
             with autocast_context(self.device, self.dtype):
-                output, loss_output = self._forward_loss(moved)
+                output, loss_output = self._forward_loss(moved, model=validation_model)
             batch_size = moved["trajectory"].shape[0]
             losses.update(loss_output.detached(), weight=batch_size)
             trajectory_metrics.update(

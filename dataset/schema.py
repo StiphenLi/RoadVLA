@@ -50,7 +50,7 @@ class NavigationCommand:
             )
         if not self.source_ref.strip():
             errors.append("navigation_command.source_ref must not be empty")
-        if not self.target_independent:
+        if self.target_independent is not True:
             errors.append("navigation_command must be target-independent")
         unsafe_source = self.source.lower().replace("-", "_")
         if any(token in unsafe_source for token in ("target", "trajectory", "future_motion")):
@@ -73,7 +73,7 @@ class NavigationCommand:
             text=str(value["text"]),
             source=str(value["source"]),
             source_ref=str(value["source_ref"]),
-            target_independent=bool(value.get("target_independent", False)),
+            target_independent=value.get("target_independent", False),
             issued_at_timestamp_us=int(issued_at) if issued_at is not None else None,
             route_context=dict(value.get("route_context", {})),
         )

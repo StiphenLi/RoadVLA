@@ -92,7 +92,9 @@ class QwenLanguageEncoder(nn.Module):
             )
         self._configure_trainability(config)
         if config.gradient_checkpointing:
-            self.model.gradient_checkpointing_enable()
+            self.model.gradient_checkpointing_enable(
+                gradient_checkpointing_kwargs={"use_reentrant": False}
+            )
             if hasattr(self.model.config, "use_cache"):
                 self.model.config.use_cache = False
         if config.use_lora:

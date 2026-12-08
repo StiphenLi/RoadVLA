@@ -122,7 +122,10 @@ class TrajectoryActionHead(nn.Module):
         nn.init.zeros_(delta_output.weight)
         nn.init.zeros_(delta_output.bias)
         with torch.no_grad():
-            delta_output.bias[0] = -0.4  # initial forward speed around 4.8 m/s for base limits
+            delta_output.bias[0] = (
+                math.atanh(1.0 / (1.0 + math.exp(0.4)))
+                if self.config.delta_parameterization == "signed" else -0.4
+            )
         if self.uncertainty_head is not None:
             uncertainty_output = self.uncertainty_head[-1]
             if not isinstance(uncertainty_output, nn.Linear):
@@ -153,11 +156,19 @@ class TrajectoryActionHead(nn.Module):
 
         raw_delta = self.delta_head(decoded)
         max_step = self.config.max_step_distance
-        forward_delta = torch.sigmoid(raw_delta[..., :1]) * max_step
-        lateral_delta = torch.tanh(raw_delta[..., 1:2]) * (max_step * 0.35)
-        deltas = torch.cat([forward_delta, lateral_delta], dim=-1)
+        if self.config.delta_parameterization == "forward_only":
+            # Explicit compatibility mode for checkpoints trained before signed decoding.
+            forward_delta = torch.sigmoid(raw_delta[..., :1]) * max_step
+            lateral_delta = torch.tanh(raw_delta[..., 1:2]) * (max_step * 0.35)
+            deltas = torch.cat([forward_delta, lateral_delta], dim=-1)
+        else:
+            # Radial bound preserves direction, permits exact stops and limits step norm.
+            radius = torch.linalg.vector_norm(raw_delta, dim=-1, keepdim=True).clamp_min(1e-6)
+            deltas = raw_delta * (max_step * torch.tanh(radius) / radius)
         trajectory = torch.cumsum(deltas, dim=1)
-        yaw = torch.atan2(deltas[..., 1], deltas[..., 0].clamp_min(1e-6))
+        stationary = deltas.square().sum(dim=-1) < 1e-12
+        heading_x = torch.where(stationary, torch.ones_like(deltas[..., 0]), deltas[..., 0])
+        yaw = torch.atan2(deltas[..., 1], heading_x)
         speed = torch.linalg.vector_norm(deltas, dim=-1) / self.waypoint_interval
 
         log_std = None

@@ -20,6 +20,10 @@ def _validate_shapes(
     valid = mask.bool()
     if torch.any(valid.sum(dim=1) == 0):
         raise ValueError("Every sample requires at least one valid waypoint")
+    if torch.any(valid[:, 1:] & ~valid[:, :-1]):
+        raise ValueError("mask must be a valid prefix followed by padding")
+    if not torch.isfinite(prediction).all() or not torch.isfinite(target).all():
+        raise ValueError("prediction and target must be finite")
     return valid
 
 
@@ -36,7 +40,7 @@ def angular_difference(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
 def trajectory_headings(xy: torch.Tensor) -> torch.Tensor:
     origin = torch.zeros_like(xy[:, :1])
     delta = torch.diff(torch.cat([origin, xy], dim=1), dim=1)
-    return torch.atan2(delta[..., 1], delta[..., 0].clamp_min(1e-8))
+    return torch.atan2(delta[..., 1], delta[..., 0])
 
 
 def trajectory_speeds(xy: torch.Tensor, interval: float) -> torch.Tensor:
@@ -95,8 +99,10 @@ def navigation_command_compliance(
         elif command_type == "go_straight":
             result[index] = (lateral.abs() < lateral_threshold_meters).to(prediction.dtype)
         elif command_type == "stop":
-            distance = torch.linalg.vector_norm(endpoint[index])
-            result[index] = (distance <= stop_threshold_meters).to(prediction.dtype)
+            # "Stop and hold" must not reward a path that departs and returns to origin.
+            distances = torch.linalg.vector_norm(prediction[index], dim=-1)
+            held_position = (distances[mask[index].bool()] <= stop_threshold_meters).all()
+            result[index] = held_position.to(prediction.dtype)
     return result
 
 
@@ -162,6 +168,8 @@ def compute_batch_metrics(
     if predicted_log_std is not None:
         if predicted_log_std.shape != prediction.shape:
             raise ValueError("predicted_log_std must have shape [B, T, 2]")
+        if not torch.isfinite(predicted_log_std).all():
+            raise ValueError("predicted_log_std must be finite")
         error = prediction - target
         variance = torch.exp(2.0 * predicted_log_std)
         gaussian = 0.5 * (error.square() / variance + 2.0 * predicted_log_std + math.log(2 * math.pi))
