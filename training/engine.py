@@ -140,6 +140,7 @@ class Trainer:
         accumulation = self.config.training.gradient_accumulation_steps
         self.optimizer.zero_grad(set_to_none=True)
         metrics = MetricLogger()
+        initial_optimizer_steps = self.state.optimizer_steps
         started = time.perf_counter()
         progress = tqdm(
             enumerate(self.train_loader),
@@ -192,6 +193,11 @@ class Trainer:
                     self.tensorboard.log(
                         current_learning_rates(self.optimizer), self.state.global_step, prefix="lr"
                     )
+        if self.state.optimizer_steps == initial_optimizer_steps:
+            raise RuntimeError(
+                "Epoch completed without an optimizer update. Check dataset size, precision "
+                "and non-finite gradient warnings; this run must not be reported as trained."
+            )
         metrics.synchronize(self.device)
         result = metrics.averages()
         result["seconds"] = time.perf_counter() - started

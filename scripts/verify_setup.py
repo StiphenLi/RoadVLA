@@ -55,7 +55,54 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/mini.yaml")
     parser.add_argument("--require-dataset", action="store_true")
+    parser.add_argument("--require-cuda", action="store_true")
+    parser.add_argument("--check-images", action="store_true", help="Decode every manifest image")
+    parser.add_argument(
+        "--check-models", action="store_true",
+        help="Load real backbones and run one real batch forward/backward, without updating weights",
+    )
+    parser.add_argument("--set", action="append", default=[], dest="overrides")
     return parser
+
+
+def model_check(config) -> Check:
+    import torch
+
+    from dataset.nuscenes_dataset import build_dataloader, build_dataset
+    from models.losses import CompositeTrajectoryLoss
+    from models.registry import build_model_and_tokenizer
+    from utils.device import autocast_context, move_to_device, resolve_device, resolve_precision
+
+    device = resolve_device(config.project.device)
+    dtype = resolve_precision(config.training.precision, device)
+    model, tokenizer = build_model_and_tokenizer(config)
+    model.to(device).train()
+    # Preserve the configured batch size: this check should reveal its memory demand.
+    loader = build_dataloader(build_dataset(config.data, "train", False), tokenizer, config.data, False)
+    batch = move_to_device(next(iter(loader)), device)
+    with autocast_context(device, dtype):
+        prediction = model(**batch)
+        loss = CompositeTrajectoryLoss(config.training.loss, config.data.waypoint_interval)(
+            prediction, batch["trajectory"], batch["trajectory_yaw"],
+            batch["trajectory_mask"], batch["trajectory_speed"],
+        ).total
+    if not torch.isfinite(loss):
+        raise RuntimeError("Non-finite loss on the real training batch")
+    loss.backward()
+    gradients = [parameter.grad for parameter in model.parameters() if parameter.requires_grad]
+    if not any(gradient is not None for gradient in gradients) or any(
+        not torch.isfinite(gradient).all() for gradient in gradients if gradient is not None
+    ):
+        raise RuntimeError("Missing or non-finite gradients")
+    for name in ("vision_encoder", "language_encoder", "fusion", "action_head"):
+        parameters = [parameter for parameter in getattr(model, name).parameters()
+                      if parameter.requires_grad]
+        if parameters and not any(parameter.grad is not None for parameter in parameters):
+            raise RuntimeError(f"No gradient reaches trainable component: {name}")
+    # The trajectory output layer is zero-initialized; earlier policy layers can legitimately
+    # have zero gradients on the first backward pass. Require finite rather than nonzero values.
+    model.zero_grad(set_to_none=True)
+    return Check("model:forward_backward", True, f"{device}; loss={loss.item():.6g}; no weight update")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,16 +115,43 @@ def main(argv: list[str] | None = None) -> int:
     for module in ("torch", "torchvision", "transformers", "numpy", "PIL", "yaml", "tqdm"):
         checks.append(package_check(module))
     for module in ("nuscenes", "pyquaternion", "tensorboard", "peft"):
-        checks.append(package_check(module, required=False))
+        checks.append(package_check(module, required=args.require_dataset))
 
     try:
         from utils.config import load_config
+        from utils.paths import resolve_project_path
 
-        config = load_config(root / args.config)
+        config = load_config(root / args.config, overrides=args.overrides)
         checks.append(Check("config", True, f"profile={config.model.profile}"))
-        dataset_root = root / config.data.root
+        dataset_root = resolve_project_path(config.data.root)
         ready = (dataset_root / config.data.version).exists()
         checks.append(Check("dataset", ready, str(dataset_root), required=args.require_dataset))
+        if args.require_dataset or args.check_images or args.check_models:
+            from dataset.download_nuscenes_maps import verify_map_expansion
+            from dataset.validation import validate_manifests
+
+            if config.data.version == "v1.0-trainval":
+                from dataset.download_nuscenes_trainval import verify_dataset
+
+                errors, expected, available = verify_dataset(dataset_root)
+                checks.append(Check("dataset:raw", not errors and expected > 0,
+                                    "; ".join(errors) or f"CAM_FRONT {available}/{expected}"))
+            else:
+                from dataset.download_nuscenes_mini import verify_dataset as verify_mini
+
+                errors = verify_mini(dataset_root)
+                checks.append(Check("dataset:raw", not errors, "; ".join(errors) or "mini tables/images"))
+            if config.data.command_fallback == "map_context":
+                errors = verify_map_expansion(dataset_root)
+                checks.append(Check("dataset:maps", not errors, "; ".join(errors) or "4 maps present"))
+            summary = validate_manifests(
+                config, check_images=args.check_images, require_full_corpus=True
+            )
+            for split, stats in summary.items():
+                checks.append(Check(f"manifest:{split}", True, str(stats)))
+            if not summary["train"]["commands"].get("stop"):
+                checks.append(Check("commands:stop", False,
+                                    "No stop supervision; map_context never generates stop commands", False))
     except Exception as error:
         checks.append(Check("config", False, str(error)))
 
@@ -87,9 +161,15 @@ def main(argv: list[str] | None = None) -> int:
         detail = "available" if torch.cuda.is_available() else "CPU-only"
         if torch.cuda.is_available():
             detail = f"{torch.cuda.get_device_name(0)}; CUDA {torch.version.cuda}"
-        checks.append(Check("cuda", True, detail, required=False))
+        checks.append(Check("cuda", torch.cuda.is_available(), detail, required=args.require_cuda))
     except ImportError as error:
-        checks.append(Check("cuda", False, str(error), required=False))
+        checks.append(Check("cuda", False, str(error), required=args.require_cuda))
+
+    if args.check_models and all(check.ok or not check.required for check in checks):
+        try:
+            checks.append(model_check(config))
+        except Exception as error:
+            checks.append(Check("model:forward_backward", False, str(error)))
 
     print("RoadVLA setup verification\n")
     for check in checks:

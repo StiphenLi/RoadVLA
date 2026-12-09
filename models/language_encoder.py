@@ -144,7 +144,10 @@ class QwenLanguageEncoder(nn.Module):
     def _forward_backbone(
         self, input_ids: torch.Tensor, attention_mask: torch.Tensor
     ) -> torch.Tensor:
-        backbone = getattr(self.model, "model", None)
+        # PEFT's .model refers to the causal LM wrapper, not its decoder. Unwrap it
+        # explicitly to avoid computing the vocabulary logits (and a second forward).
+        causal_lm = self.model.get_base_model() if hasattr(self.model, "get_base_model") else self.model
+        backbone = getattr(causal_lm, "model", None)
         if backbone is not None and callable(backbone):
             outputs = backbone(
                 input_ids=input_ids,

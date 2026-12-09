@@ -5,6 +5,11 @@ partir d’une image `CAM_FRONT`, d’une commande de navigation et de l’état
 Il produit 12 waypoints à 0,5 seconde, soit un horizon de 6 secondes, avec cap, vitesse,
 incertitude et contrôles auxiliaires.
 
+**Pour préparer un entraînement sur le corpus trainval complet, suivre le
+[guide de lancement de bout en bout](docs/TRAINING.md)** : installation Linux/Windows,
+téléchargement des dix archives et des cartes, préparation, contrôles sur le GPU cible,
+entraînement, reprise et évaluation. Aucune donnée ni aucun poids n'est fourni dans Git.
+
 > Ce projet est destiné à la recherche et à la simulation. Il n’est ni certifié ni suffisant
 > pour piloter un véhicule réel.
 
@@ -25,8 +30,7 @@ infer.py       inférence image + commande
 
 La version source suivie par Git ne contient volontairement ni dataset, ni environnement Python,
 ni cache de modèles, ni checkpoint. Ces éléments sont générés localement et ignorés par Git.
-Le dossier de travail préparé le 11 août 2026 contient toutefois l'environnement `.venv`,
-nuScenes mini et le run entraîné `outputs/mini` afin de permettre un test immédiat.
+Un clone neuf doit donc suivre les étapes d'installation et de téléchargement ci-dessous.
 
 ## Deux choix de dataset
 
@@ -69,7 +73,7 @@ TORCH_INDEX=https://download.pytorch.org/whl/cu124 \
 source .venv/bin/activate
 ```
 
-Adaptez `cu124` à la machine (`cu121`, `cu124`, `cu128`, etc.). N’installez pas une roue CPU
+Adaptez `cu124` à la machine (`cu124`, `cu128` ou plus récent), avec torch >= 2.6. N’installez pas une roue CPU
 pour un entraînement GPU. Vérifiez ensuite :
 
 ```bash
@@ -86,7 +90,7 @@ PY
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\setup.ps1 -Torch cu121
+.\scripts\setup.ps1 -Torch cu124
 .\.venv\Scripts\Activate.ps1
 python scripts\verify_setup.py
 ```
@@ -168,6 +172,19 @@ python scripts/download_models.py
 Les modèles par défaut sont `google/siglip-base-patch16-224` et
 `Qwen/Qwen2.5-0.5B-Instruct`.
 
+Avant un run long, vérifier les données ensemble et le vrai forward/backward :
+
+```bash
+python scripts/verify_setup.py --config configs/trainval.yaml --require-dataset --require-cuda --check-images
+python scripts/verify_setup.py --config configs/trainval.yaml --require-dataset --require-cuda --check-models
+```
+
+`--check-models` charge les backbones et un vrai batch sans mise à jour des poids. Le profil
+par défaut utilise des commandes faibles déduites de la carte, ne génère pas de commande
+`stop` et ne garantit pas que le trajet enregistré correspond à cette intention. Pour une
+étude du suivi d'instructions, fournir les annotations de route externes décrites dans
+[le guide](docs/TRAINING.md#5-choisir-la-provenance-des-commandes).
+
 ## Entraîner
 
 Contrôle GPU prudent d’une époque avec mini :
@@ -201,13 +218,14 @@ CUDA_VISIBLE_DEVICES=0 python train.py \
 ```
 
 Pour un autre disque, ajoutez `--set data.root=/data/roadvla-nuscenes`. En cas d’OOM, gardez
-le batch à 1 et augmentez l’accumulation, ou adaptez `configs/lora.yaml` au split choisi.
+le batch à 1 ; le profil alternatif `configs/trainval_lora.yaml` applique LoRA à trainval.
+Augmenter l'accumulation change le batch effectif, sans réduire la mémoire du batch physique.
 
 Reprise trainval :
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python train.py \
-  --config configs/trainval.yaml \
+  --config outputs/trainval/resolved_config.yaml \
   --resume outputs/trainval/checkpoints/last.pt
 ```
 
@@ -275,11 +293,13 @@ l'entraînement. La sortie est en coordonnées ego (`+x` avant, `+y` gauche).
 
 ## Vérification du code
 
-Aucun faux dataset, script de debug ou exemple généré n’est livré. Les vérifications restantes
-portent sur l’installation, le typage, le lint et la compilation :
+Les tests offline créent de petites fixtures temporaires pour vérifier gradients, pipeline
+d'entraînement réduit, checkpoints/reprise et téléchargement. Ils ne téléchargent ni données
+ni poids et ne lancent pas le run de production. La CI exécute ces tests et les contrôles :
 
 ```bash
 python scripts/verify_setup.py --config configs/mini.yaml
+python -m unittest discover -s tests -v
 python -m ruff check .
 python -m mypy .
 python -m compileall -q .

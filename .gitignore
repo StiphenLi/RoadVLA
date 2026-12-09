@@ -11,6 +11,7 @@ htmlcov/
 
 # Environments and editors
 .venv/
+.audit-venv/
 venv/
 .idea/
 .vscode/

@@ -88,19 +88,26 @@ class SiglipVisionEncoder(nn.Module):
     def _configure_trainability(self, config: VisionConfig) -> None:
         for parameter in self.model.parameters():
             parameter.requires_grad = config.trainable
+        # Transformers 4 wraps the tower in .vision_model; Transformers 5 exposes it directly.
+        tower = getattr(self.model, "vision_model", self.model)
         if config.unfreeze_last_n_layers > 0:
-            encoder = getattr(self.model.vision_model, "encoder", None)
+            encoder = getattr(tower, "encoder", None)
             layers = getattr(encoder, "layers", None)
             if layers is None:
                 raise RuntimeError("Could not locate SigLIP encoder layers for selective unfreezing")
             for layer in layers[-config.unfreeze_last_n_layers :]:
                 for parameter in layer.parameters():
                     parameter.requires_grad = True
-            for module_name in ("post_layernorm", "head"):
-                module = getattr(self.model.vision_model, module_name, None)
+            for module_name in ("post_layernorm",):
+                module = getattr(tower, module_name, None)
                 if module is not None:
                     for parameter in module.parameters():
                         parameter.requires_grad = True
+        # Planning consumes patch tokens; the pooling head is only diagnostic and has no loss.
+        # Keeping its parameters trainable would break DDP's default unused-parameter contract.
+        head = getattr(tower, "head", None)
+        if head is not None:
+            head.requires_grad_(False)
 
     def forward(self, pixel_values: torch.Tensor) -> VisionEncoderOutput:
         outputs = self.model(pixel_values=pixel_values, return_dict=True)

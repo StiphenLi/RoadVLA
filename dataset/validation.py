@@ -1,0 +1,99 @@
+"""Validate the manifests together before allocating GPU memory or loading backbones."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import Counter
+from collections.abc import Sequence
+from typing import Any
+
+from PIL import Image
+
+from dataset.manifest import read_manifest
+from utils.config import ExperimentConfig
+from utils.paths import resolve_manifest_asset, resolve_project_path
+
+
+def validate_manifests(
+    config: ExperimentConfig,
+    splits: Sequence[str] = ("train", "val", "test"),
+    *,
+    check_images: bool = False,
+    require_full_corpus: bool = False,
+) -> dict[str, Any]:
+    errors: list[str] = []
+    scene_owner: dict[str, str] = {}
+    id_owner: dict[str, str] = {}
+    summaries: dict[str, Any] = {}
+    for split in splits:
+        path = resolve_project_path(getattr(config.data, f"{split}_manifest"))
+        records = read_manifest(path)
+        if not records:
+            errors.append(f"{split}: empty manifest: {path}")
+        commands: Counter[str] = Counter()
+        scenes = set()
+        for record in records:
+            prefix = f"{split}:{record.id}"
+            if record.split != split:
+                errors.append(f"{prefix}: record split is {record.split!r}")
+            if not record.scene_token or not record.sample_token:
+                errors.append(f"{prefix}: scene_token and sample_token are required")
+            previous = scene_owner.setdefault(record.scene_token, split)
+            if previous != split:
+                errors.append(f"{prefix}: scene is shared with {previous} (data leakage)")
+            previous = id_owner.setdefault(record.id, split)
+            if previous != split:
+                errors.append(f"{prefix}: id is shared with {previous}")
+            if record.camera != config.data.camera:
+                errors.append(f"{prefix}: camera differs from config")
+            version = record.metadata.get("source_version")
+            if version is not None and version != config.data.version:
+                errors.append(f"{prefix}: source_version={version!r} differs from config")
+            if len(record.trajectory.waypoints) != config.data.num_waypoints:
+                errors.append(f"{prefix}: wrong number of waypoints")
+            for index, waypoint in enumerate(record.trajectory.waypoints):
+                if not math.isclose(
+                    waypoint.time, (index + 1) * config.data.waypoint_interval, abs_tol=1e-5
+                ):
+                    errors.append(f"{prefix}: waypoint timestamps differ from config")
+                    break
+            ego = record.ego_state
+            if not all(math.isfinite(value) for value in (
+                *ego.translation_global, *ego.rotation_global,
+                ego.acceleration_mps2, ego.yaw_rate_rps,
+            )) or sum(value * value for value in ego.rotation_global) < 1e-12:
+                errors.append(f"{prefix}: invalid ego pose or motion state")
+            image = resolve_manifest_asset(
+                record.image_path, path, resolve_project_path(config.data.root)
+            )
+            if not image.is_file() or image.stat().st_size == 0:
+                errors.append(f"{prefix}: missing or empty image: {image}")
+            elif check_images:
+                try:
+                    with Image.open(image) as source:
+                        source.convert("RGB").load()
+                except (OSError, ValueError) as error:
+                    errors.append(f"{prefix}: unreadable image: {error}")
+            commands[record.navigation_command.command_type] += 1
+            scenes.add(record.scene_token)
+        summaries[split] = {
+            "records": len(records), "scenes": len(scenes), "commands": dict(commands)
+        }
+    if require_full_corpus and config.data.version == "v1.0-trainval":
+        scene_path = resolve_project_path(config.data.root) / config.data.version / "scene.json"
+        official_scenes = {row["token"] for row in json.loads(scene_path.read_text(encoding="utf-8"))}
+        if len(official_scenes) != 850:
+            errors.append(f"trainval metadata has {len(official_scenes)} scenes; expected 850")
+        if set(scene_owner) != official_scenes:
+            errors.append(
+                "Manifests do not cover exactly the trainval scenes: "
+                f"{len(official_scenes - set(scene_owner))} missing, "
+                f"{len(set(scene_owner) - official_scenes)} unexpected. "
+                "Reprocess without --max-samples."
+            )
+    if errors:
+        raise ValueError(
+            f"Dataset preflight failed ({len(errors)} error(s)):\n- " + "\n- ".join(errors[:20])
+        )
+    return summaries

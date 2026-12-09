@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 import torch
@@ -12,7 +13,11 @@ from torch import nn
 
 from dataset.instructions import load_external_navigation_commands
 from dataset.schema import NavigationCommand
-from evaluation.metrics import compute_batch_metrics, navigation_command_compliance, trajectory_headings
+from evaluation.metrics import (
+    compute_batch_metrics,
+    navigation_command_compliance,
+    trajectory_headings,
+)
 from evaluation.safety import path_kinematics
 from models.action_head import TrajectoryActionHead
 from models.checkpoint import _validate_config_compatibility
@@ -24,7 +29,7 @@ from utils.config import ActionHeadConfig, ExperimentConfig, LanguageConfig, loa
 
 class RegressionTests(unittest.TestCase):
     def test_shipped_configs_validate(self):
-        for name in ['base', 'mini', 'trainval', 'lora']:
+        for name in ['base', 'mini', 'trainval', 'lora', 'trainval_lora']:
             with self.subTest(config=name):
                 self.assertEqual(load_config(f'configs/{name}.yaml').model.action_head.delta_parameterization,
                                  'signed')
@@ -34,7 +39,7 @@ class RegressionTests(unittest.TestCase):
         config.model.action_head.delta_parameterization = 'forward_only'
         saved = config.to_dict()
         saved['model']['action_head'].pop('delta_parameterization')
-        model = nn.Linear(1, 1)
+        model = cast(Any, nn.Linear(1, 1))
         model.experiment_config = config
         _validate_config_compatibility({'config': saved}, model)
         saved['model']['action_head']['max_step_distance'] = 1.
@@ -45,11 +50,11 @@ class RegressionTests(unittest.TestCase):
         head = TrajectoryActionHead(ActionHeadConfig(hidden_dim=8, num_heads=2,
                                     num_layers=1, num_waypoints=2, dropout=0))
         with torch.no_grad():
-            head.delta_head[-1].bias.zero_()
+            cast(Any, head.delta_head[-1]).bias.zero_()
         output = head(torch.zeros(1, 2, 8), torch.zeros(1, 8))
         (output.trajectory.sum() + output.yaw.sum()).backward()
-        self.assertTrue(torch.isfinite(head.delta_head[-1].bias.grad).all())
-        self.assertGreater(head.delta_head[-1].bias.grad.abs().sum().item(), 0)
+        self.assertTrue(torch.isfinite(cast(Any, head.delta_head[-1]).bias.grad).all())
+        self.assertGreater(cast(Any, head.delta_head[-1]).bias.grad.abs().sum().item(), 0)
 
     def test_stop_requires_holding_position_through_horizon(self):
         path = torch.tensor([[[10., 0.], [0., 0.]]])
@@ -76,7 +81,7 @@ class RegressionTests(unittest.TestCase):
         trainer.config = ExperimentConfig()
         trainer.device = torch.device('cpu')
         trainer.dtype = torch.float32
-        trainer.distributed = SimpleNamespace(is_main=False)
+        cast(Any, trainer).distributed = SimpleNamespace(is_main=False)
         trainer.loss_function = CompositeTrajectoryLoss(trainer.config.training.loss)
         trainer.val_loader = [{'trajectory': torch.zeros(1, 2, 2),
                               'trajectory_yaw': torch.zeros(1, 2),
@@ -91,10 +96,10 @@ class RegressionTests(unittest.TestCase):
         head = TrajectoryActionHead(ActionHeadConfig(hidden_dim=8, num_heads=2,
                                     num_layers=1, num_waypoints=2, dropout=0))
         with torch.no_grad():
-            head.delta_head[-1].bias.zero_()
+            cast(Any, head.delta_head[-1]).bias.zero_()
             stopped = head(torch.zeros(1, 2, 8), torch.zeros(1, 8))
             self.assertTrue(torch.equal(stopped.trajectory, torch.zeros(1, 2, 2)))
-            head.delta_head[-1].bias.copy_(torch.tensor([-1., 1.]))
+            cast(Any, head.delta_head[-1]).bias.copy_(torch.tensor([-1., 1.]))
             turning = head(torch.zeros(1, 2, 8), torch.zeros(1, 8))
         self.assertTrue((turning.deltas[..., 0] < 0).all())
         self.assertTrue((turning.deltas[..., 1] > 4.2).all())
@@ -109,7 +114,7 @@ class RegressionTests(unittest.TestCase):
 
     def test_reject_nonboolean_leakage_attestation(self):
         command = NavigationCommand('go_straight', 'straight', 'external', 'annotations',
-                                    target_independent='false')
+                                    target_independent=cast(Any, 'false'))
         self.assertTrue(command.validate())
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'commands.json'
@@ -128,7 +133,7 @@ class RegressionTests(unittest.TestCase):
         config = ExperimentConfig()
         saved = config.to_dict()
         saved['model']['action_head'].pop('delta_parameterization', None)
-        model = nn.Linear(1, 1)
+        model = cast(Any, nn.Linear(1, 1))
         model.experiment_config = config
         with self.assertRaisesRegex(RuntimeError, 'delta_parameterization'):
             _validate_config_compatibility({'config': saved}, model)

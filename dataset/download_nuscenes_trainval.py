@@ -21,6 +21,7 @@ from typing import Any
 from tqdm import tqdm
 
 from dataset.download_nuscenes_mini import download_with_resume
+from utils.serialization import atomic_write_json
 
 VERSION = "v1.0-trainval"
 BASE_URL = "https://d36yt3mvayqw5m.cloudfront.net/public/v1.0"
@@ -62,12 +63,15 @@ def _target_path(destination: Path, member_name: str) -> tuple[PurePosixPath, Pa
     return relative, target
 
 
-def extract_cam_front(archive_path: str | Path, destination: str | Path) -> int:
+def extract_cam_front(
+    archive_path: str | Path, destination: str | Path, *, receipt_url: str | None = None
+) -> int:
     """Stream one official blob archive and retain regular CAM_FRONT sample files only."""
 
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     extracted = 0
+    files = []
     description = f"Extracting {Path(archive_path).name}"
     with tarfile.open(archive_path, mode="r|gz") as archive, tqdm(
         desc=description, unit="image"
@@ -83,6 +87,7 @@ def extract_cam_front(archive_path: str | Path, destination: str | Path) -> int:
                 raise RuntimeError(f"Archive contains unsupported link: {member.name}")
             if not member.isfile():
                 continue
+            files.append([relative.as_posix(), member.size])
             if target.is_file() and target.stat().st_size == member.size:
                 continue
             source = archive.extractfile(member)
@@ -105,6 +110,13 @@ def extract_cam_front(archive_path: str | Path, destination: str | Path) -> int:
                 temporary.unlink(missing_ok=True)
             extracted += 1
             progress.update(1)
+    if receipt_url is not None:
+        if not files:
+            raise RuntimeError(f"Archive contains no CAM_FRONT images: {archive_path}")
+        atomic_write_json(
+            destination / ".roadvla-downloads" / f"{Path(archive_path).name}.json",
+            {"url": receipt_url, "files": files},
+        )
     return extracted
 
 
@@ -154,6 +166,8 @@ def verify_dataset(root: str | Path) -> tuple[list[str], int, int]:
         expected = expected_cam_front_files(root)
     except (KeyError, OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
         return [f"Could not validate nuScenes metadata: {error}"], 0, 0
+    if not expected:
+        return ["Metadata references no CAM_FRONT keyframes"], 0, 0
     missing: list[Path] = []
     for relative in expected:
         path = root / relative
@@ -219,6 +233,20 @@ def _download_archive(
         )
 
 
+def _completed_archive(root: Path, archive_name: str, url: str) -> bool:
+    """A completion receipt is valid only while all its extracted files remain intact."""
+    receipt = root / ".roadvla-downloads" / f"{archive_name}.json"
+    try:
+        payload = json.loads(receipt.read_text(encoding="utf-8"))
+        files = payload["files"]
+        return bool(files) and payload["url"] == url and all(
+            (root / name).is_file() and (root / name).stat().st_size == size
+            for name, size in files
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("data/nuscenes"))
@@ -259,6 +287,11 @@ def main(argv: list[str] | None = None) -> int:
 
     root.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
+    if not args.force:
+        errors, expected_count, available = verify_dataset(root)
+        if not errors and expected_count > 0:
+            print(f"Selective nuScenes trainval already complete: {available}/{expected_count}")
+            return 0
     metadata_archive = archive_dir / META_ARCHIVE
     if verify_metadata(root) or args.force:
         _download_archive(
@@ -278,14 +311,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Metadata references {len(expected)} CAM_FRONT keyframes.")
     for index, archive_name in enumerate(BLOB_ARCHIVES, start=1):
         archive = archive_dir / archive_name
+        url = f"{args.base_url.rstrip('/')}/{archive_name}"
+        if not args.force and _completed_archive(root, archive_name, url):
+            print(f"Part {index}/{len(BLOB_ARCHIVES)} already extracted and verified; skipping.")
+            continue
         _download_archive(
-            f"{args.base_url.rstrip('/')}/{archive_name}",
+            url,
             archive,
             args.retries,
             args.force,
             args.download_tool,
         )
-        extracted = extract_cam_front(archive, root)
+        extracted = extract_cam_front(archive, root, receipt_url=url)
         available = sum(1 for path in expected if (root / path).is_file())
         print(
             f"Part {index}/{len(BLOB_ARCHIVES)} complete: {extracted} new images; "

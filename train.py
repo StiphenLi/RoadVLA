@@ -12,6 +12,7 @@ import torch
 from torch import nn
 
 from dataset.nuscenes_dataset import build_dataloaders
+from dataset.validation import validate_manifests
 from models.registry import build_model_and_tokenizer, model_summary
 from training.distributed import cleanup_distributed, initialize_distributed
 from training.engine import Trainer
@@ -44,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config, overrides=args.overrides)
     if args.resume is not None:
         config.training.resume = str(args.resume)
+    validate_manifests(config, splits=("train", "val"))
     output_dir = resolve_project_path(config.project.output_dir)
     config.project.output_dir = str(output_dir)
     configure_logging(

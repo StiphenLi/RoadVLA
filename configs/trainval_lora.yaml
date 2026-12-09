@@ -1,0 +1,17 @@
+_base_: trainval.yaml
+
+project:
+  name: roadvla-trainval-lora
+  output_dir: outputs/trainval-lora
+
+model:
+  language:
+    trainable: false
+    unfreeze_last_n_layers: 0
+    use_lora: true
+    lora_rank: 8
+    lora_alpha: 16
+    lora_dropout: 0.05
+
+evaluation:
+  output_dir: outputs/trainval-lora/evaluation

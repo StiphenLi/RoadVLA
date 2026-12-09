@@ -1,5 +1,9 @@
 # Fiche modèle RoadVLA Base
 
+> Les résultats mini et checkpoints mentionnés ci-dessous sont historiques et absents d'un
+> clone neuf. Ils précèdent le décodeur signé actuel et ne valident pas un nouveau run.
+> Le parcours trainval actuel est décrit dans [TRAINING.md](TRAINING.md).
+
 ## Résumé
 
 RoadVLA Base est un planificateur Vision-Language-Action open-loop. Il reçoit une image de

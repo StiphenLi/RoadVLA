@@ -97,6 +97,10 @@ def download_with_resume(
                             progress.update(len(block))
                         output.flush()
                         os.fsync(output.fileno())
+                        if total is not None and output.tell() != total:
+                            raise OSError(
+                                f"Incomplete download: expected {total} bytes, got {output.tell()}"
+                            )
                 finally:
                     progress.close()
             os.replace(partial, destination)

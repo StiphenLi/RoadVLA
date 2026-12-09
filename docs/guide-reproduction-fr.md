@@ -1,5 +1,9 @@
 # RoadVLA · Planification de trajectoire guidée par une consigne
 
+> Document historique de présentation : les scores et certaines descriptions ci-dessous
+> précèdent les corrections du décodeur signé du 8 décembre 2026 et ne valident pas le code
+> actuel. Pour préparer et lancer un nouveau run trainval, utiliser [TRAINING.md](TRAINING.md).
+
 [Aller au guide de reproduction](#mode-opératoire-de-reproduction)
 
 **Question directrice.** À partir de ce que voit la caméra frontale, de la consigne de navigation et de l’état actuel du véhicule, où placer douze points pour représenter les six prochaines secondes de déplacement ?

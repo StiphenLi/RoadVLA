@@ -23,5 +23,7 @@ jobs:
           python -m ruff check .
           python -m mypy .
           python -m compileall -q .
+      - name: Offline regression and integration tests
+        run: python -m unittest discover -s tests -v
       - name: Verify project installation
         run: python scripts/verify_setup.py --config configs/mini.yaml

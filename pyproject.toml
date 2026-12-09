@@ -20,8 +20,8 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
 ]
 dependencies = [
-  "torch>=2.2,<3",
-  "torchvision>=0.17,<1",
+  "torch>=2.6,<3",
+  "torchvision>=0.21,<1",
   "transformers>=4.45,<6",
   "accelerate>=0.34,<2",
   "safetensors>=0.4,<1",
