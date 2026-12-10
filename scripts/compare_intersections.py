@@ -27,6 +27,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--right-positive", action="store_true", help="Plot positive lateral distances to the right")
     args = parser.parse_args()
     run = resolve_project_path(args.run_dir)
     config_path = run / "resolved_config.yaml"
@@ -66,7 +67,7 @@ def main() -> None:
         destination = output_dir / f"{scene}-{command}"
         save_trajectory_visualization(
             image_path, command, predicted, target, destination.with_suffix(".png"),
-            valid_mask=valid, title=f"{scene} | {split} | {command}",
+            valid_mask=valid, title=f"{scene} | {split} | {command}", right_positive=args.right_positive,
         )
         atomic_write_json(destination.with_suffix(".json"), {
             **result, "scene": scene, "split": split, "sample_id": record.id,

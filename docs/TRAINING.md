@@ -30,8 +30,8 @@ New-Item -ItemType Directory -Force datasets/nuscenes | Out-Null
 & $python -m dataset.download_nuscenes_maps --root datasets/nuscenes --url https://motional-nuscenes.s3.amazonaws.com/public/v1.0/nuScenes-map-expansion-v1.3.zip
 & $python -m dataset.download_nuscenes_trainval --root datasets/nuscenes --verify-only
 & $python -m dataset.download_nuscenes_maps --root datasets/nuscenes --verify-only
-& $python -m dataset.preprocess_nuscenes --config configs/trainval_oracle_balanced.yaml
-& $python scripts/verify_setup.py --config configs/trainval_oracle_balanced.yaml --require-dataset --require-cuda --check-images
+& $python -m dataset.preprocess_nuscenes --config configs/trainval_balanced.yaml
+& $python scripts/verify_setup.py --config configs/trainval_balanced.yaml --require-dataset --require-cuda --check-images
 ```
 
 Stop and inspect any failing command. The raw dataset should contain 34,149 camera keyframes across 850 scenes. The reference preprocessing yielded 21,376 train, 4,599 validation and 4,576 test records. Splits are disjoint by scene within trainval.
@@ -53,11 +53,11 @@ Reference SHA-256 for the SigLIP weights is `2c63cb7d1f2e95ba501893cbb8faeb4ea9a
 To train the recorded 10-epoch profile, run the forward/backward preflight and then start training.
 
 ```powershell
-& $python scripts/verify_setup.py --config configs/trainval_oracle_balanced.yaml --require-dataset --require-cuda --check-models
-& $python -u train.py --config configs/trainval_oracle_balanced.yaml
+& $python scripts/verify_setup.py --config configs/trainval_balanced.yaml --require-dataset --require-cuda --check-models
+& $python -u train.py --config configs/trainval_balanced.yaml
 ```
 
-Use `outputs/trainval-oracle-balanced-10/checkpoints/best.pt` for evaluation. To resume an interrupted run, pass its `resolved_config.yaml` to `--config` and its `last.pt` to `--resume`. Checkpoints are written at epoch boundaries. The log and TensorBoard events are in the run directory.
+Use `outputs/trainval-balanced-10/checkpoints/best.pt` for evaluation. To resume an interrupted run, pass its `resolved_config.yaml` to `--config` and its `last.pt` to `--resume`. Checkpoints are written at epoch boundaries. The log and TensorBoard events are in the run directory.
 
 To use the published epoch-8 checkpoint directly, download and verify both parts with this command. For single-frame inference you can skip the full nuScenes download and provide your own image and vehicle state.
 
@@ -65,25 +65,25 @@ To use the published epoch-8 checkpoint directly, download and verify both parts
 & $python -m scripts.download_published_checkpoint
 ```
 
-The reassembled file is `checkpoints/roadvla-oracle-epoch8.pt`. To assemble already downloaded [release assets](https://github.com/StiphenLi/RoadVLA/releases/tag/oracle-trainval-v1), pass `--assets-dir <directory>`. Both parts and the assembled file are checked against SHA-256.
+The reassembled file is `checkpoints/roadvla-trainval-epoch8.pt`. To assemble already downloaded [release assets](https://github.com/StiphenLi/RoadVLA/releases/tag/trainval-balanced-v1), pass `--assets-dir <directory>`. Both parts and the assembled file are checked against SHA-256.
 
 ## 5. Evaluate or run inference
 
 ```powershell
-$checkpoint = 'checkpoints/roadvla-oracle-epoch8.pt'
-# For a fresh run, use outputs/trainval-oracle-balanced-10/checkpoints/best.pt instead.
-& $python -u evaluate.py --config configs/trainval_oracle_balanced.yaml --checkpoint $checkpoint --split test --device cuda --output-dir outputs/oracle-test
+$checkpoint = 'checkpoints/roadvla-trainval-epoch8.pt'
+# For a fresh run, use outputs/trainval-balanced-10/checkpoints/best.pt instead.
+& $python -u evaluate.py --config configs/trainval_balanced.yaml --checkpoint $checkpoint --split test --device cuda --output-dir outputs/trainval-test
 ```
 
-Open `outputs/oracle-test/report.html` and inspect `metrics.json` and `predictions.jsonl`. ADE is the mean error across valid waypoints. FDE is the error at the last valid waypoint. See [single-frame inference](INFERENCE.md) for supplying a command directly.
+Open `outputs/trainval-test/report.html` and inspect `metrics.json` and `predictions.jsonl`. ADE is the mean error across valid waypoints. FDE is the error at the last valid waypoint. See [single-frame inference](INFERENCE.md) for supplying a command directly.
 
 ## Reproduce the right-turn example
 
 Start from the published checkpoint and train the three-epoch cumulative-distance profile. The run selects its checkpoint by validation ADE. The reference illustration used the first fine-tuning epoch.
 
 ```powershell
-& $python -u train.py --config configs/trainval_oracle_distance.yaml --init-checkpoint $checkpoint
-& $python -u -m scripts.compare_intersections --run-dir outputs/trainval-oracle-distance-3 --device cuda
+& $python -u train.py --config configs/trainval_distance.yaml --init-checkpoint $checkpoint
+& $python -u -m scripts.compare_intersections --run-dir outputs/trainval-distance-3 --device cuda --right-positive
 ```
 
-The comparison plots and per-example metrics appear in `outputs/trainval-oracle-distance-3/inference/intersections`. The straight test example in the README uses the published checkpoint.
+The comparison plots and per-example metrics appear in `outputs/trainval-distance-3/inference/intersections`. The straight test example in the README uses the published checkpoint.

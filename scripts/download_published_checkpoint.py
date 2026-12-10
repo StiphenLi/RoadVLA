@@ -1,4 +1,4 @@
-"""Download and reassemble the published RoadVLA oracle checkpoint."""
+"""Download and reassemble the published RoadVLA trainval checkpoint."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-BASE_URL = "https://github.com/StiphenLi/RoadVLA/releases/download/oracle-trainval-v1"
-CHECKPOINT = "roadvla-oracle-epoch8.pt"
+BASE_URL = "https://github.com/StiphenLi/RoadVLA/releases/download/trainval-balanced-v1"
+CHECKPOINT = "roadvla-trainval-epoch8.pt"
 PARTS = (
     ("part01", "c335a936d0ae99d4c2fb72d234263aab9117335475ff44e6f8aa24bd64d86549"),
     ("part02", "7aaee0557b7bee1b810cebf0f8b573eea91818d297aaadb9a3049bf23ccebdc7"),

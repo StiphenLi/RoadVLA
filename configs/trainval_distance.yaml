@@ -1,7 +1,7 @@
-_base_: trainval_oracle_balanced.yaml
+_base_: trainval_balanced.yaml
 
 project:
-  output_dir: outputs/trainval-oracle-distance-3
+  output_dir: outputs/trainval-distance-3
 
 training:
   epochs: 3
@@ -12,4 +12,4 @@ training:
     cumulative_distance_weight: 0.2
 
 evaluation:
-  output_dir: outputs/trainval-oracle-distance-3/evaluation
+  output_dir: outputs/trainval-distance-3/evaluation

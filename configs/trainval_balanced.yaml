@@ -1,7 +1,7 @@
 project:
   name: roadvla-trainval
   seed: 42
-  output_dir: outputs/trainval-oracle-balanced-10
+  output_dir: outputs/trainval-balanced-10
   device: cuda
   deterministic: false
 data:
@@ -105,4 +105,4 @@ evaluation:
   save_predictions: true
   save_visualizations: true
   max_visualizations: 50
-  output_dir: outputs/trainval-oracle-balanced-10/evaluation
+  output_dir: outputs/trainval-balanced-10/evaluation

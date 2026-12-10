@@ -34,6 +34,7 @@ def save_trajectory_visualization(
     valid_mask: np.ndarray | None = None,
     predicted_std: np.ndarray | None = None,
     title: str | None = None,
+    right_positive: bool = False,
 ) -> Path:
     try:
         import matplotlib
@@ -46,6 +47,11 @@ def save_trajectory_visualization(
         raise RuntimeError("matplotlib is required for visualizations") from error
     prediction = np.asarray(prediction_xy, dtype=np.float64)
     target = None if target_xy is None else np.asarray(target_xy, dtype=np.float64)
+    if right_positive:
+        # Reflect the displayed lateral coordinate while preserving the source arrays.
+        prediction = prediction * [1.0, -1.0]
+        if target is not None:
+            target = target * [1.0, -1.0]
     mask = np.ones(len(prediction), dtype=bool) if valid_mask is None else np.asarray(valid_mask, bool)
     if prediction.shape != (len(mask), 2):
         raise ValueError("prediction_xy must have shape [T, 2]")
@@ -86,7 +92,7 @@ def save_trajectory_visualization(
 
     bev_axis.scatter([0], [0], marker="^", s=120, c="#d62728", label="Ego")
     bev_axis.axvline(0, color="#aaaaaa", linewidth=0.8, linestyle="--")
-    bev_axis.set_xlabel("Lateral y (m), left positive")
+    bev_axis.set_xlabel("Lateral position (m), right positive" if right_positive else "Lateral y (m), left positive")
     bev_axis.set_ylabel("Longitudinal x (m), forward positive")
     bev_axis.set_aspect("equal", adjustable="datalim")
     bev_axis.grid(True, alpha=0.25)
