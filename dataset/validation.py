@@ -11,6 +11,7 @@ from typing import Any
 from PIL import Image
 from tqdm import tqdm
 
+from dataset.maneuver_sampling import ORACLE_COMMANDS, observed_maneuver
 from dataset.manifest import read_manifest
 from utils.config import ExperimentConfig
 from utils.paths import resolve_manifest_asset, resolve_project_path
@@ -79,7 +80,12 @@ def validate_manifests(
                         source.convert("RGB").load()
                 except (OSError, ValueError) as error:
                     errors.append(f"{prefix}: unreadable image: {error}")
-            commands[record.navigation_command.command_type] += 1
+            command = (
+                ORACLE_COMMANDS[observed_maneuver(record)]
+                if config.data.use_trajectory_oracle_commands
+                else record.navigation_command.command_type
+            )
+            commands[command] += 1
             scenes.add(record.scene_token)
         summaries[split] = {
             "records": len(records), "scenes": len(scenes), "commands": dict(commands)

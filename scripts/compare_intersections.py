@@ -1,4 +1,4 @@
-"""Run the same three RoadVLA intersection examples against a run's best checkpoint."""
+"""Run the same three RoadVLA intersection examples against a selected checkpoint."""
 
 from __future__ import annotations
 
@@ -27,11 +27,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--checkpoint", type=Path, default=None,
+                        help="Checkpoint path; defaults to RUN_DIR/checkpoints/best.pt")
     parser.add_argument("--right-positive", action="store_true", help="Plot positive lateral distances to the right")
     args = parser.parse_args()
     run = resolve_project_path(args.run_dir)
     config_path = run / "resolved_config.yaml"
-    checkpoint = run / "checkpoints/best.pt"
+    checkpoint = (
+        resolve_project_path(args.checkpoint)
+        if args.checkpoint is not None else run / "checkpoints/best.pt"
+    )
     config = load_config(config_path)
     output_dir = run / "inference/intersections"
     records = {

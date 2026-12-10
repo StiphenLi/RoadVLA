@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
                 checks.append(Check(f"manifest:{split}", True, str(stats)))
             if not summary["train"]["commands"].get("stop"):
                 checks.append(Check("commands:stop", False,
-                                    "No stop supervision; map_context never generates stop commands", False))
+                                    "No stop commands in the effective training inputs", False))
     except Exception as error:
         checks.append(Check("config", False, str(error)))
 

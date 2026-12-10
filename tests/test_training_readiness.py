@@ -93,6 +93,15 @@ class TrainingReadinessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timestamps"):
             validate_manifests(self.config)
 
+    def test_preflight_counts_commands_actually_supplied_by_oracle_profile(self):
+        stationary = replace(self.record, id="stopped", scene_token="scene-train",
+                             trajectory=TrajectoryTarget((Waypoint(.5, 0., 0.),
+                                                          Waypoint(1., 0., 0.)), (True, True)))
+        write_manifest(self.config.data.train_manifest, [stationary])
+        self.assertEqual(validate_manifests(self.config)["train"]["commands"], {"go_straight": 1})
+        self.config.data.use_trajectory_oracle_commands = True
+        self.assertEqual(validate_manifests(self.config)["train"]["commands"], {"stop": 1})
+
     def test_preflight_rejects_corrupt_images(self):
         (self.root / "frame.png").write_bytes(b"not an image")
         with self.assertRaisesRegex(ValueError, "unreadable image"):

@@ -83,7 +83,7 @@ Start from the published checkpoint and train the three-epoch cumulative-distanc
 
 ```powershell
 & $python -u train.py --config configs/trainval_distance.yaml --init-checkpoint $checkpoint
-& $python -u -m scripts.compare_intersections --run-dir outputs/trainval-distance-3 --device cuda --right-positive
+& $python -u -m scripts.compare_intersections --run-dir outputs/trainval-distance-3 --checkpoint outputs/trainval-distance-3/checkpoints/epoch-0001.pt --device cuda --right-positive
 ```
 
 The comparison plots and per-example metrics appear in `outputs/trainval-distance-3/inference/intersections`. The straight test example in the README uses the published checkpoint.
