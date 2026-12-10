@@ -13,6 +13,7 @@ from torch import nn
 
 from dataset.nuscenes_dataset import build_dataloaders
 from dataset.validation import validate_manifests
+from models.checkpoint import load_checkpoint
 from models.registry import build_model_and_tokenizer, model_summary
 from training.distributed import cleanup_distributed, initialize_distributed
 from training.engine import Trainer
@@ -36,7 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
         dest="overrides",
         help="Override a config value, e.g. --set training.epochs=2",
     )
-    parser.add_argument("--resume", type=Path, default=None)
+    checkpoint = parser.add_mutually_exclusive_group()
+    checkpoint.add_argument("--resume", type=Path, default=None)
+    checkpoint.add_argument("--init-checkpoint", type=Path, help="Load model weights for a new run")
     return parser
 
 
@@ -45,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config, overrides=args.overrides)
     if args.resume is not None:
         config.training.resume = str(args.resume)
+    if args.init_checkpoint is not None and config.training.resume:
+        raise ValueError("--init-checkpoint cannot be combined with training.resume")
     validate_manifests(config, splits=("train", "val"))
     output_dir = resolve_project_path(config.project.output_dir)
     config.project.output_dir = str(output_dir)
@@ -59,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
             deterministic=config.project.deterministic,
         )
         roadvla, tokenizer = build_model_and_tokenizer(config)
+        if args.init_checkpoint is not None:
+            checkpoint_path = resolve_project_path(args.init_checkpoint)
+            load_checkpoint(checkpoint_path, roadvla)
+            if distributed.is_main:
+                LOGGER.info("Initialized model weights from %s", checkpoint_path)
         model: nn.Module = roadvla
         model.to(distributed.device)
         if distributed.is_main:

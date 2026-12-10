@@ -1,45 +1,7 @@
-# Architecture RoadVLA
+# Architecture
 
-## Contrat de planning
+The planning interface accepts one front-camera RGB image, a navigation command and the current ego state. SigLIP encodes the image, Qwen encodes text, and learned latent queries fuse both modalities with an ego-state embedding. The trajectory decoder uses time-conditioned queries to predict signed XY displacements. Cumulative summation yields twelve points at 0.5-second intervals in the ego coordinate frame.
 
-Entrées : image RGB normalisée, tokens de la commande, pose ego globale
-`[x, y, heading]` et état cinématique `[vitesse, accélération, vitesse de lacet]`. Sorties :
-`T` positions planifiées `(x,y)`, caps,
-vitesses, incertitudes diagonales et contrôles auxiliaires `[accélération, courbure]`.
+The base profile freezes SigLIP and trains the final two Qwen blocks, the fusion layers and the action head. The action head also predicts uncertainty and auxiliary controls. The trajectory objective uses valid waypoints, endpoint, heading, speed, smoothness and control terms. A separate option adds an error on cumulative traveled distance.
 
-Le repère ego est fixé au timestamp de l'image : `+x` vers l'avant et `+y` vers la gauche.
-RoadVLA est une politique de planification open-loop conditionnée par commande; la trajectoire
-enregistrée n'est qu'une démonstration utilisée par la loss d'imitation.
-
-## Encodage et fusion
-
-SigLIP conserve les tokens de patches. Qwen est utilisé sans tête de logits et encode le texte
-canonique de la commande. La pose est encodée sous la forme
-`[x/scale, y/scale, sin(heading), cos(heading)]`; l'état cinématique utilise un MLP distinct.
-Les deux séquences et les deux tokens ego sont projetés puis compressés par une fusion
-Perceiver à requêtes latentes.
-
-L'architecture image/langage/fusion reste identique à la version de prédiction initiale. Le
-changement causal est dans le contrat des données : le texte provient désormais d'une source
-indépendante de la cible.
-
-## Tête d'action
-
-Une requête par horizon reçoit un embedding temporel sinusoïdal et le contexte fusionné. La
-tête prédit des déplacements successifs; une somme cumulative donne le plan. Elle peut aussi
-produire une incertitude, une accélération et une courbure.
-
-## Objectif et évaluation
-
-La loss d'imitation combine NLL/Huber par waypoint, endpoint, lissage, cap, vitesse, contrôles
-et régularisation d'incertitude avec masque. ADE/FDE mesurent l'écart à la démonstration enregistrée.
-La métrique `command_compliance` vérifie séparément que le plan est cohérent avec
-`turn_left`, `turn_right`, `go_straight` ou `stop`; `follow_lane` n'est pas réduit à un test de
-déplacement latéral et n'est donc pas scoré.
-
-## Profils
-
-`base.yaml` définit l'architecture SigLIP/Qwen commune. `mini.yaml` l'applique à
-`v1.0-mini`; `trainval.yaml` conserve la même architecture avec les manifests
-`v1.0-trainval`. `lora.yaml` active une adaptation LoRA.
-
+Evaluation reports ADE, FDE, endpoint misses, command compliance and kinematic diagnostics. [Dataset and command provenance](DATASET.md) explains how the recorded target and the navigation input are constructed.

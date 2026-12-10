@@ -15,6 +15,7 @@ from torch.utils.data import DataLoader, Dataset, Sampler
 
 from dataset.geometry import quaternion_yaw
 from dataset.instructions import render_navigation_instruction
+from dataset.maneuver_sampling import ORACLE_COMMANDS, ManeuverBalancedSampler, observed_maneuver
 from dataset.manifest import read_manifest
 from dataset.schema import FrameRecord
 from utils.config import AugmentationConfig, DataConfig, ExperimentConfig
@@ -67,6 +68,7 @@ class RoadVLADataset(Dataset[RoadVLASample]):
         validate_records: bool = True,
         expected_waypoints: int | None = None,
         image_loader: Callable[[Path], Image.Image] | None = None,
+        use_trajectory_oracle_commands: bool = False,
     ) -> None:
         self.manifest_path = resolve_project_path(manifest_path)
         self.dataset_root = resolve_project_path(dataset_root)
@@ -74,6 +76,10 @@ class RoadVLADataset(Dataset[RoadVLASample]):
         self.augmentation = augmentation or AugmentationConfig(enabled=False)
         self.normalization = normalization or ImageNormalization()
         self.records = read_manifest(self.manifest_path, validate=validate_records)
+        self.oracle_commands = (
+            [ORACLE_COMMANDS[observed_maneuver(record)] for record in self.records]
+            if use_trajectory_oracle_commands else None
+        )
         self.expected_waypoints = expected_waypoints
         self.image_loader = image_loader or self._default_image_loader
         self.image_transform = RoadImageTransform(
@@ -138,6 +144,14 @@ class RoadVLADataset(Dataset[RoadVLASample]):
             yaw.neg_()
         command_type = record.navigation_command.command_type
         instruction = record.instruction
+        navigation_metadata = asdict(record.navigation_command)
+        if self.oracle_commands is not None:
+            command_type = self.oracle_commands[index]
+            instruction = render_navigation_instruction(record.id, command_type)
+            navigation_metadata.update(
+                source="trajectory_oracle", source_ref="observed_future_geometry",
+                target_independent=False, issued_at_timestamp_us=None, route_context={},
+            )
         if flip and command_type in {"turn_left", "turn_right"}:
             command_type = "turn_right" if command_type == "turn_left" else "turn_left"
             instruction = render_navigation_instruction(f"{record.id}:horizontal_flip", command_type)
@@ -165,7 +179,7 @@ class RoadVLADataset(Dataset[RoadVLASample]):
             ego_state=ego_state,
             instruction=instruction,
             command_type=command_type,
-            command_source=record.navigation_command.source,
+            command_source=navigation_metadata["source"],
             record_id=record.id,
             image_path=str(path),
             metadata={
@@ -175,11 +189,16 @@ class RoadVLADataset(Dataset[RoadVLASample]):
                 "location": record.location,
                 "tags": list(record.tags),
                 "navigation_command": {
-                    **asdict(record.navigation_command),
+                    **navigation_metadata,
                     "command_type": command_type,
                     "text": instruction,
                 },
                 **dict(record.metadata),
+                **({"command_policy": {
+                    "source": "trajectory_oracle",
+                    "source_ref": "observed_future_geometry",
+                    "target_independent": False,
+                }} if self.oracle_commands is not None else {}),
             },
         )
 
@@ -290,6 +309,7 @@ def build_dataset(
         image_size=data_config.image_size,
         augmentation=augmentation,
         expected_waypoints=data_config.num_waypoints,
+        use_trajectory_oracle_commands=data_config.use_trajectory_oracle_commands,
     )
 
 
@@ -301,7 +321,11 @@ def build_dataloader(
     distributed: bool = False,
 ) -> DataLoader[dict[str, Any]]:
     sampler: Sampler[int] | None = None
-    if distributed:
+    if training and data_config.balance_observed_maneuvers:
+        if distributed:
+            raise ValueError("Observed maneuver balancing currently requires single-process training")
+        sampler = ManeuverBalancedSampler(dataset.records, data_config.batch_size)
+    elif distributed:
         if training:
             sampler = torch.utils.data.distributed.DistributedSampler(
                 dataset, shuffle=True, drop_last=True

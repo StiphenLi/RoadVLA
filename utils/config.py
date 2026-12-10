@@ -56,6 +56,8 @@ class DataConfig:
     num_waypoints: int = 12
     max_text_length: int = 96
     batch_size: int = 4
+    balance_observed_maneuvers: bool = False
+    use_trajectory_oracle_commands: bool = False
     num_workers: int = 4
     pin_memory: bool = True
     persistent_workers: bool = True
@@ -126,6 +128,8 @@ class ModelConfig:
 class LossConfig:
     trajectory_weight: float = 1.0
     endpoint_weight: float = 0.5
+    endpoint_longitudinal_multiplier: float = 1.0
+    cumulative_distance_weight: float = 0.0
     smoothness_weight: float = 0.1
     heading_weight: float = 0.1
     speed_weight: float = 0.1

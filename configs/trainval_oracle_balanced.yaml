@@ -1,0 +1,108 @@
+project:
+  name: roadvla-trainval
+  seed: 42
+  output_dir: outputs/trainval-oracle-balanced-10
+  device: cuda
+  deterministic: false
+data:
+  root: datasets/nuscenes
+  processed_dir: data/processed/nuscenes-trainval
+  train_manifest: data/processed/nuscenes-trainval/train.jsonl
+  val_manifest: data/processed/nuscenes-trainval/val.jsonl
+  test_manifest: data/processed/nuscenes-trainval/test.jsonl
+  version: v1.0-trainval
+  camera: CAM_FRONT
+  navigation_commands: null
+  command_fallback: map_context
+  map_command_lookahead_meters: 35.0
+  map_lane_search_radius_meters: 5.0
+  image_size: 224
+  horizon_seconds: 6.0
+  waypoint_interval: 0.5
+  num_waypoints: 12
+  max_text_length: 96
+  batch_size: 8
+  balance_observed_maneuvers: true
+  use_trajectory_oracle_commands: true
+  num_workers: 2
+  pin_memory: true
+  persistent_workers: true
+  train_fraction: 0.7
+  val_fraction: 0.15
+  augmentation:
+    enabled: true
+    brightness: 0.15
+    contrast: 0.15
+    saturation: 0.1
+    horizontal_flip_probability: 0.0
+model:
+  profile: base
+  vision:
+    name: models_cache/google/siglip-base-patch16-224
+    backend: siglip
+    output_dim: 768
+    trainable: false
+    unfreeze_last_n_layers: 0
+    gradient_checkpointing: false
+  language:
+    name: models_cache/Qwen/Qwen2.5-0.5B-Instruct
+    backend: qwen
+    output_dim: 896
+    trainable: false
+    unfreeze_last_n_layers: 2
+    gradient_checkpointing: false
+    trust_remote_code: false
+    use_lora: false
+    lora_rank: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+  fusion:
+    hidden_dim: 512
+    num_latents: 32
+    num_layers: 4
+    num_heads: 8
+    dropout: 0.1
+    feedforward_multiplier: 4
+    position_scale_meters: 1000.0
+  action_head:
+    num_waypoints: 12
+    hidden_dim: 512
+    num_layers: 3
+    num_heads: 8
+    dropout: 0.1
+    predict_uncertainty: true
+    predict_controls: true
+    max_step_distance: 12.0
+    delta_parameterization: signed
+training:
+  epochs: 10
+  learning_rate: 0.0002
+  encoder_learning_rate: 1.0e-05
+  weight_decay: 0.05
+  warmup_steps: 200
+  min_learning_rate_ratio: 0.05
+  gradient_accumulation_steps: 1
+  max_grad_norm: 1.0
+  precision: auto
+  compile: false
+  log_every: 10
+  validate_every: 1
+  save_every: 1
+  keep_last_checkpoints: 3
+  early_stopping_patience: 20
+  resume: null
+  loss:
+    trajectory_weight: 1.0
+    endpoint_weight: 0.5
+    smoothness_weight: 0.1
+    heading_weight: 0.1
+    speed_weight: 0.1
+    control_weight: 0.05
+    uncertainty_regularizer: 0.001
+    huber_delta: 1.0
+evaluation:
+  miss_threshold_meters: 2.0
+  save_predictions: true
+  save_visualizations: true
+  max_visualizations: 50
+  output_dir: outputs/trainval-oracle-balanced-10/evaluation

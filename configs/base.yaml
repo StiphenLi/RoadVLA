@@ -24,6 +24,8 @@ data:
   max_text_length: 96
   batch_size: 4
   num_workers: 4
+  balance_observed_maneuvers: false
+  use_trajectory_oracle_commands: false
   pin_memory: true
   persistent_workers: true
   train_fraction: 0.70
@@ -97,6 +99,8 @@ training:
   loss:
     trajectory_weight: 1.0
     endpoint_weight: 0.5
+    endpoint_longitudinal_multiplier: 1.0
+    cumulative_distance_weight: 0.0
     smoothness_weight: 0.1
     heading_weight: 0.1
     speed_weight: 0.1

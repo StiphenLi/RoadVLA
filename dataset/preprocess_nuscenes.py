@@ -71,7 +71,35 @@ class NavigationCommandProvider:
                 raise RuntimeError(
                     "nuscenes-devkit map support is required for command_fallback=map_context"
                 ) from error
-            self._maps[location] = NuScenesMap(dataroot=str(self.dataroot), map_name=location)
+            from shapely.geometry import box
+            from shapely.strtree import STRtree
+
+            class IndexedNuScenesMap(NuScenesMap):
+                def __init__(self, **kwargs: Any) -> None:
+                    super().__init__(**kwargs)
+                    self.lane_indexes = {}
+                    for layer in ("lane", "lane_connector"):
+                        records = getattr(self, layer)
+                        tokens = [record["token"] for record in records]
+                        polygons = [self.extract_polygon(record["polygon_token"]) for record in records]
+                        self.lane_indexes[layer] = (tokens, STRtree(polygons))
+
+                def get_records_in_radius(
+                    self, x: float, y: float, radius: float, layer_names: list[str],
+                    mode: str = "intersect",
+                ) -> dict[str, list[str]]:
+                    if mode != "intersect" or any(layer not in self.lane_indexes for layer in layer_names):
+                        return super().get_records_in_radius(x, y, radius, layer_names, mode)
+                    patch = box(x - radius, y - radius, x + radius, y + radius)
+                    result = {}
+                    for layer in layer_names:
+                        tokens, index = self.lane_indexes[layer]
+                        # The devkit resolves equal distances in map record order.
+                        matches = sorted(index.query(patch, predicate="intersects"))
+                        result[layer] = [tokens[match] for match in matches]
+                    return result
+
+            self._maps[location] = IndexedNuScenesMap(dataroot=str(self.dataroot), map_name=location)
         return self._maps[location]
 
     def resolve(

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from PIL import Image
+from tqdm import tqdm
 
 from dataset.manifest import read_manifest
 from utils.config import ExperimentConfig
@@ -21,6 +22,7 @@ def validate_manifests(
     *,
     check_images: bool = False,
     require_full_corpus: bool = False,
+    show_progress: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
     scene_owner: dict[str, str] = {}
@@ -33,7 +35,9 @@ def validate_manifests(
             errors.append(f"{split}: empty manifest: {path}")
         commands: Counter[str] = Counter()
         scenes = set()
-        for record in records:
+        for record in tqdm(
+            records, desc=f"Checking {split} images", unit="image", disable=not show_progress
+        ):
             prefix = f"{split}:{record.id}"
             if record.split != split:
                 errors.append(f"{prefix}: record split is {record.split!r}")

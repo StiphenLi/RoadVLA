@@ -1,38 +1,15 @@
-# Inférence de planning
+# Single-frame inference
 
-`infer.py` accepte un texte de navigation avec `--text`, en français ou en anglais, et le
-normalise vers une commande apprise : `turn_left`, `turn_right`, `go_straight`, `follow_lane` ou
-`stop`. Le script génère ensuite le même texte canonique que le dataset, encode l'image, la pose
-et l'état cinématique ego, puis renvoie un plan dans le repère ego courant.
+Install RoadVLA and download the backbones and checkpoint using the [training guide](TRAINING.md). Use a front-camera image and the vehicle state at the image timestamp. The command can be given as `--command turn_right` or as text using `--text "Turn right"`.
 
-```bash
-python infer.py \
-  --config configs/mini.yaml \
-  --checkpoint outputs/mini/checkpoints/best.pt \
-  --image path/to/front.jpg \
-  --text "Tourne à gauche" \
-  --ego-x 412.8 \
-  --ego-y 1059.3 \
-  --ego-heading 1.57 \
-  --ego-speed 7.2 \
-  --device cuda \
-  --precision auto \
-  --output outputs/inference/result.json \
-  --visualization outputs/inference/result.png
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+$env:HF_HUB_OFFLINE = '1'
+$env:USE_HUB_KERNELS = 'NO'
+$env:DISABLE_KERNEL_MAPPING = '1'
+& $python infer.py --config configs/trainval_oracle_balanced.yaml --checkpoint checkpoints/roadvla-oracle-epoch8.pt --image path/to/front.jpg --command turn_right --ego-x 412.8 --ego-y 1059.3 --ego-heading 1.57 --ego-speed 7.2 --device cuda --output outputs/inference/result.json --visualization outputs/inference/result.png
 ```
 
-L'ancienne interface structurée reste disponible avec `--command turn_left`. Utilisez exactement
-une des deux options `--text` ou `--command`. Pour un checkpoint trainval, remplacez la
-configuration et le chemin par `configs/trainval.yaml` et `outputs/trainval/...`. La configuration
-doit toujours correspondre à celle qui a construit le checkpoint.
+Replace the demonstration pose and speed with the values from your frame. Heading is in radians and speed is in metres per second. The JSON gives twelve ego-frame waypoints at 0.5-second intervals, with positive X forward and positive Y left. It includes predicted headings, speeds and uncertainty where supported by the checkpoint.
 
-La sortie JSON conserve l'objet `navigation_command` ainsi que les waypoints, incertitudes et
-contrôles éventuels. `ego-x` et `ego-y` sont les coordonnées globales en mètres et
-`ego-heading` est en radians. La trajectoire de sortie reste exprimée dans le repère ego local.
-Les valeurs d'état ego sont en SI. À zéro, l'API reste valide mais peut
-être hors distribution par rapport à l'entraînement.
-
-Le JSON contient la trajectoire numérique. L'option `--visualization` génère une image caméra
-avec le plan prédit et son incertitude. Le plan open-loop ne doit pas commander directement un
-véhicule réel sans contrôleur, contraintes, perception, supervision et validation de sécurité.
-
+To replay the three fixed intersection cases for a trained run, use `python -m scripts.compare_intersections --run-dir outputs/trainval-oracle-balanced-10 --device cuda`. For a comparison with recorded trajectories, prepare the nuScenes manifests first.

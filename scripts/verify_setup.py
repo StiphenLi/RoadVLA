@@ -130,6 +130,9 @@ def main(argv: list[str] | None = None) -> int:
             from dataset.download_nuscenes_maps import verify_map_expansion
             from dataset.validation import validate_manifests
 
+            if args.check_images:
+                print("Checking nuScenes tables and raw image paths...", flush=True)
+
             if config.data.version == "v1.0-trainval":
                 from dataset.download_nuscenes_trainval import verify_dataset
 
@@ -145,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
                 errors = verify_map_expansion(dataset_root)
                 checks.append(Check("dataset:maps", not errors, "; ".join(errors) or "4 maps present"))
             summary = validate_manifests(
-                config, check_images=args.check_images, require_full_corpus=True
+                config, check_images=args.check_images, require_full_corpus=True,
+                show_progress=args.check_images,
             )
             for split, stats in summary.items():
                 checks.append(Check(f"manifest:{split}", True, str(stats)))

@@ -36,6 +36,12 @@ def gather_last_valid(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     return values[batch, indices]
 
 
+def cumulative_travel_distance(xy: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+    deltas = torch.diff(xy.float(), dim=1, prepend=torch.zeros_like(xy[:, :1]).float())
+    distances = torch.linalg.vector_norm(deltas, dim=-1)
+    return distances.masked_fill(~valid, 0.0).cumsum(dim=1)
+
+
 def target_controls(
     target_xy: torch.Tensor,
     target_yaw: torch.Tensor,
@@ -93,11 +99,16 @@ class CompositeTrajectoryLoss(nn.Module):
 
         predicted_endpoint = gather_last_valid(predicted_xy, mask)
         target_endpoint = gather_last_valid(target_xy, mask)
-        endpoint_loss = F.smooth_l1_loss(
+        endpoint_errors = F.smooth_l1_loss(
             predicted_endpoint,
             target_endpoint,
             beta=self.config.huber_delta,
+            reduction="none",
         )
+        endpoint_axis_weights = endpoint_errors.new_tensor(
+            [self.config.endpoint_longitudinal_multiplier, 1.0]
+        )
+        endpoint_loss = (endpoint_errors * endpoint_axis_weights).mean()
 
         if predicted_xy.shape[1] >= 3:
             predicted_second = torch.diff(predicted_xy, n=2, dim=1)
@@ -139,6 +150,16 @@ class CompositeTrajectoryLoss(nn.Module):
             "control": control_loss * self.config.control_weight,
             "uncertainty": uncertainty_regularizer * self.config.uncertainty_regularizer,
         }
+        if self.config.cumulative_distance_weight:
+            distance_error = F.smooth_l1_loss(
+                cumulative_travel_distance(predicted_xy, mask),
+                cumulative_travel_distance(target_xy, mask),
+                beta=self.config.huber_delta,
+                reduction="none",
+            )
+            weighted["cumulative_distance"] = (
+                masked_mean(distance_error, mask) * self.config.cumulative_distance_weight
+            )
         total = sum(weighted.values(), start=predicted_xy.new_zeros(()))
         components = {"loss": total, **weighted}
         return TrajectoryLossOutput(total=total, components=components)

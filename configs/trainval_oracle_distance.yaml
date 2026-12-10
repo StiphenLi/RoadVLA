@@ -1,0 +1,15 @@
+_base_: trainval_oracle_balanced.yaml
+
+project:
+  output_dir: outputs/trainval-oracle-distance-3
+
+training:
+  epochs: 3
+  learning_rate: 0.00002
+  encoder_learning_rate: 0.000001
+  warmup_steps: 100
+  loss:
+    cumulative_distance_weight: 0.2
+
+evaluation:
+  output_dir: outputs/trainval-oracle-distance-3/evaluation

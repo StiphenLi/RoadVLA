@@ -1,48 +1,8 @@
-# Dépannage
+# Troubleshooting
 
-## CUDA out of memory
-
-Réduisez `data.batch_size`, augmentez `gradient_accumulation_steps`, choisissez bf16/fp16,
-gelez SigLIP et Qwen, réduisez `fusion.num_latents`, ou activez le checkpointing Qwen. Redémarrez
-le processus après une OOM pour libérer les allocations fragmentées.
-
-## Impossible de trouver une image
-
-Le manifeste stocke des chemins relatifs. Vérifiez `data.root`, puis lancez
-`dataset.inspect_dataset --strict`. Ne pointez pas `data.root` vers `v1.0-mini` mais vers son
-parent contenant aussi `samples/`.
-
-Avec un dataset placé sur un autre disque, transmettez le même override à chaque commande :
-`--set data.root=/chemin/vers/nuscenes`.
-
-## Téléchargement trainval interrompu
-
-Relancez exactement la même commande. Le fichier `.part` est repris. Si `aria2c` est présent,
-le mode `auto` l'utilise ; forcez le fallback portable avec `--download-tool python`. Ne
-supprimez pas un `.part` valide.
-
-Le volume réseau reste proche de 315 Go même si seules les images `CAM_FRONT` sont conservées,
-car les archives officielles sont compressées globalement. Vérifiez régulièrement l'espace de
-l'emplacement passé à `--archive-dir`.
-
-## Mauvaise dimension Qwen ou SigLIP
-
-Lors d'un changement de checkpoint, lisez `hidden_size` de son config Hugging Face et mettez à
-jour `model.language.output_dim` ou `model.vision.output_dim`. RoadVLA échoue volontairement tôt.
-
-## Le dataset mini crée un split vide
-
-Le splitter garantit des splits non vides lorsque trois scènes ou plus sont disponibles. Si
-`--max-samples` ne couvre qu'une scène, utilisez ces données pour déboguer le preprocessing, pas
-pour entraîner/évaluer.
-
-## PowerShell bloque les scripts
-
-Utilisez uniquement pour la session courante :
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-```
-
-Toutes les commandes importantes ont aussi une forme `python ...` dans le README.
-
+- **CUDA is unavailable.** Activate the intended environment and check `torch.cuda.is_available()` and `torch.version.cuda`. Install a compatible CUDA build of both torch and torchvision.
+- **The checkpoint cannot be written.** A full checkpoint is about 3.5 GB, and saving uses a temporary file on the destination volume. Leave room for the retained checkpoints and a temporary file. Resume with the last complete checkpoint.
+- **Image or map paths are missing.** Set `data.root` to the directory containing `v1.0-trainval`, `samples/CAM_FRONT` and `maps/expansion`. Run both dataset verification commands.
+- **Optional Hugging Face kernel unavailable offline.** Set `USE_HUB_KERNELS=NO` and `DISABLE_KERNEL_MAPPING=1` before starting Python.
+- **A download was interrupted.** Rerun the same Hugging Face command with the same local directory, or resume the official archives with the selective loader. Hugging Face Xet can be disabled with `HF_HUB_DISABLE_XET=1` if the standard HTTP download works better on your network.
+- **The GPU runs out of memory.** Lower the physical batch size and increase gradient accumulation to keep the same effective batch size. If using the balanced sampler, remember that a batch smaller than five cannot contain all five categories.

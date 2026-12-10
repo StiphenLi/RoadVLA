@@ -26,6 +26,8 @@ wandb/
 *.log
 
 # Large datasets and downloaded weights
+datasets/
+environment-resolved.txt
 data/nuscenes/
 data/nuscenes-archives/
 data/processed/

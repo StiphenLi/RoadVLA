@@ -277,7 +277,15 @@ def infer_navigation_command_from_map(
     lane_tokens = [str(lane_token)]
     ambiguous = False
     for _ in range(3):
-        outgoing = list(map_api.get_outgoing_lane_ids(lane_tokens[-1]))
+        try:
+            outgoing = list(map_api.get_outgoing_lane_ids(lane_tokens[-1]))
+        except ValueError:
+            # nuScenes can reference a successor missing from its connectivity table.
+            return "follow_lane", {
+                "lane_token": str(lane_token),
+                "missing_lane_token": lane_tokens[-1],
+                "reason": "missing_lane_connectivity",
+            }
         if len(outgoing) != 1:
             ambiguous = len(outgoing) > 1
             break
