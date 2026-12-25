@@ -29,7 +29,7 @@ LOGGER = get_logger(__name__)
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/mini.yaml")
+    parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument(
         "--set",
         action="append",
@@ -50,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
         config.training.resume = str(args.resume)
     if args.init_checkpoint is not None and config.training.resume:
         raise ValueError("--init-checkpoint cannot be combined with training.resume")
-    validate_manifests(config, splits=("train", "val"))
+    validate_manifests(
+        config, splits=("train", "val", "test") if config.data.cameras else ("train", "val"),
+        require_full_corpus=bool(config.data.cameras and config.data.version == "v1.0-trainval"),
+    )
     output_dir = resolve_project_path(config.project.output_dir)
     config.project.output_dir = str(output_dir)
     configure_logging(
@@ -66,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         roadvla, tokenizer = build_model_and_tokenizer(config)
         if args.init_checkpoint is not None:
             checkpoint_path = resolve_project_path(args.init_checkpoint)
-            load_checkpoint(checkpoint_path, roadvla)
+            load_checkpoint(checkpoint_path, roadvla, allow_camera_upgrade=True)
             if distributed.is_main:
                 LOGGER.info("Initialized model weights from %s", checkpoint_path)
         model: nn.Module = roadvla

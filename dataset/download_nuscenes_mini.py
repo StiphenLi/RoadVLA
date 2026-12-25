@@ -169,6 +169,9 @@ def verify_dataset(root: str | Path) -> list[str]:
         "sensor",
         "log",
         "map",
+        "sample_annotation",
+        "instance",
+        "category",
     )
     for table in table_names:
         path = root / "v1.0-mini" / f"{table}.json"

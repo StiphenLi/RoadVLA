@@ -1,0 +1,40 @@
+_base_: trainval.yaml
+
+project:
+  name: roadvla-surround-collision
+  output_dir: outputs/surround
+
+data:
+  processed_dir: data/processed/nuscenes-surround
+  train_manifest: data/processed/nuscenes-surround/train.jsonl
+  val_manifest: data/processed/nuscenes-surround/val.jsonl
+  test_manifest: data/processed/nuscenes-surround/test.jsonl
+  camera: CAM_FRONT
+  cameras: [CAM_FRONT, CAM_FRONT_LEFT, CAM_FRONT_RIGHT, CAM_BACK, CAM_BACK_LEFT, CAM_BACK_RIGHT]
+  collision_supervision: true
+  command_fallback: trajectory_oracle
+  use_trajectory_oracle_commands: false
+  balance_observed_maneuvers: true
+  batch_size: 1
+  num_workers: 0
+  persistent_workers: false
+  augmentation:
+    horizontal_flip_probability: 0.0
+
+model:
+  profile: surround_collision
+
+training:
+  epochs: 30
+  gradient_accumulation_steps: 8
+  early_stopping_patience: 8
+  selection_metric: planning_score
+  selection_collision_weight: 20.0
+  loss:
+    collision_weight: 1.0
+    collision_margin_meters: 0.5
+    collision_substeps: 5
+    cumulative_distance_weight: 0.1
+
+evaluation:
+  output_dir: outputs/surround/evaluation

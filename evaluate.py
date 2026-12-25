@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from dataset.nuscenes_dataset import build_dataloader, build_dataset
+from dataset.validation import validate_manifests
 from evaluation.evaluator import Evaluator
 from models.checkpoint import load_checkpoint
 from models.losses import CompositeTrajectoryLoss
@@ -19,7 +20,7 @@ from utils.paths import resolve_project_path
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/mini.yaml")
+    parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--split", choices=["train", "val", "test"], default="test")
     parser.add_argument("--device", default="auto")
@@ -32,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     config = load_config(args.config, overrides=args.overrides)
+    validate_manifests(config, splits=(args.split,))
     device = resolve_device(args.device if args.device != "auto" else config.project.device)
     dtype = resolve_precision(args.precision, device)
     model, tokenizer = build_model_and_tokenizer(config)

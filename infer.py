@@ -1,4 +1,4 @@
-"""Plan an ego trajectory from one image and a navigation text or structured command."""
+"""Plan from calibrated surround views (or a legacy single image) and a navigation command."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from dataset.cameras import camera_features
 from dataset.instructions import normalize_command_type, render_navigation_instruction
 from evaluation.visualization import save_trajectory_visualization
 from models.checkpoint import load_checkpoint
 from models.registry import build_model_and_tokenizer
-from utils.config import load_config
+from utils.config import ExperimentConfig, load_config
 from utils.device import autocast_context, resolve_device, resolve_precision
 from utils.paths import resolve_project_path
 from utils.serialization import atomic_write_json
@@ -27,31 +28,77 @@ def preprocess_image(path: str | Path, image_size: int) -> torch.Tensor:
     return RoadImageTransform(image_size)(image).unsqueeze(0)
 
 
+def preprocess_views(path: str | Path, config: ExperimentConfig):
+    source = Path(path).resolve()
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    views = payload["views"]
+    if set(views) != set(config.data.cameras):
+        raise ValueError(f"--views must provide exactly these cameras: {config.data.cameras}")
+    pixels, geometry, paths = [], [], {}
+    timestamp = int(payload["reference_timestamp_us"])
+    for name in config.data.cameras:
+        view = views[name]
+        image = Path(view["image_path"])
+        if not image.is_absolute():
+            image = source.parent / image
+        paths[name] = str(image.resolve())
+        pixels.append(preprocess_image(image, config.data.image_size)[0])
+        features = camera_features(view, timestamp)
+        if abs(features[-1]) > config.data.max_camera_time_skew_seconds:
+            raise ValueError(f"Camera {name} exceeds configured capture-time offset")
+        geometry.append(features)
+    return torch.stack(pixels).unsqueeze(0), torch.tensor([geometry], dtype=torch.float32), paths
+
+
 def run_inference(
     config_path: str | Path,
-    image_path: str | Path,
+    image_path: str | Path | None,
     command_type: str | None,
     checkpoint_path: str | Path,
-    ego_x: float = 0.0,
-    ego_y: float = 0.0,
-    ego_heading: float = 0.0,
-    ego_speed: float = 0.0,
-    ego_acceleration: float = 0.0,
-    ego_yaw_rate: float = 0.0,
+    ego_x: float | None = None,
+    ego_y: float | None = None,
+    ego_heading: float | None = None,
+    ego_speed: float | None = None,
+    ego_acceleration: float | None = None,
+    ego_yaw_rate: float | None = None,
     device_name: str = "auto",
     precision: str = "auto",
     overrides: list[str] | None = None,
     instruction_text: str | None = None,
+    views_path: str | Path | None = None,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
     dtype = resolve_precision(precision, device)
+    camera_geometry = None
+    view_paths = None
+    supplied = json.loads(Path(views_path).read_text(encoding="utf-8")) if views_path else {}
+    state = supplied.get("ego_state", {})
+    pose = supplied.get("ego_pose", {})
+    ego_x = float(pose.get("x", 0.0)) if ego_x is None else ego_x
+    ego_y = float(pose.get("y", 0.0)) if ego_y is None else ego_y
+    ego_heading = float(pose.get("heading_radians", 0.0)) if ego_heading is None else ego_heading
+    ego_speed = float(state.get("speed_mps", 0.0)) if ego_speed is None else ego_speed
+    ego_acceleration = float(state.get("acceleration_mps2", 0.0)) if ego_acceleration is None else ego_acceleration
+    ego_yaw_rate = float(state.get("yaw_rate_rps", 0.0)) if ego_yaw_rate is None else ego_yaw_rate
+    if not np.isfinite([ego_x, ego_y, ego_heading, ego_speed, ego_acceleration, ego_yaw_rate]).all() or ego_speed < 0:
+        raise ValueError("Ego inputs must be finite, with non-negative speed")
+    if config.data.cameras:
+        if views_path is None or image_path is not None:
+            raise ValueError("A surround profile requires --views JSON, without --image")
+        pixel_values, camera_geometry, view_paths = preprocess_views(views_path, config)
+        camera_geometry = camera_geometry.to(device)
+        image_path = view_paths[config.data.camera]
+    else:
+        if image_path is None or views_path is not None:
+            raise ValueError("A single-camera profile requires --image, without --views")
+        pixel_values = preprocess_image(image_path, config.data.image_size)
+    pixel_values = pixel_values.to(device)
     model, tokenizer = build_model_and_tokenizer(config)
     load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
     model.to(device)
     model.eval()
 
-    pixel_values = preprocess_image(image_path, config.data.image_size).to(device)
     if (command_type is None) == (instruction_text is None):
         raise ValueError("Provide exactly one of command_type or instruction_text")
     input_text = instruction_text.strip() if instruction_text is not None else None
@@ -76,10 +123,12 @@ def run_inference(
             attention_mask=attention_mask,
             ego_pose=ego_pose,
             ego_state=ego_state,
+            camera_geometry=camera_geometry,
         )
     trajectory = output.trajectory[0].float().cpu()
     result: dict[str, object] = {
         "image": str(Path(image_path).resolve()),
+        "views": view_paths,
         "navigation_command": {
             "command_type": command_type,
             "text": displayed_instruction,
@@ -114,9 +163,11 @@ def run_inference(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/mini.yaml")
+    parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--image", type=Path, required=True)
+    images = parser.add_mutually_exclusive_group(required=True)
+    images.add_argument("--image", type=Path, help="Legacy single-camera image")
+    images.add_argument("--views", type=Path, help="Calibrated camera-view JSON; see docs/INFERENCE.md")
     command_group = parser.add_mutually_exclusive_group(required=True)
     command_group.add_argument(
         "--command",
@@ -126,12 +177,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--text",
         help="Navigation text in a supported English or French form, for example 'Tourne à gauche'",
     )
-    parser.add_argument("--ego-speed", type=float, default=0.0)
-    parser.add_argument("--ego-x", type=float, default=0.0)
-    parser.add_argument("--ego-y", type=float, default=0.0)
-    parser.add_argument("--ego-heading", type=float, default=0.0)
-    parser.add_argument("--ego-acceleration", type=float, default=0.0)
-    parser.add_argument("--ego-yaw-rate", type=float, default=0.0)
+    parser.add_argument("--ego-speed", type=float, default=None)
+    parser.add_argument("--ego-x", type=float, default=None)
+    parser.add_argument("--ego-y", type=float, default=None)
+    parser.add_argument("--ego-heading", type=float, default=None)
+    parser.add_argument("--ego-acceleration", type=float, default=None)
+    parser.add_argument("--ego-yaw-rate", type=float, default=None)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--precision", default="auto", choices=["auto", "fp32", "fp16", "bf16"])
     parser.add_argument("--output", type=Path, default=Path("outputs/inference/prediction.json"))
@@ -157,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         precision=args.precision,
         overrides=args.overrides,
         instruction_text=args.text,
+        views_path=args.views,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)
@@ -174,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         std_value = result.get("trajectory_std")
         std = np.asarray(std_value, dtype=np.float32) if isinstance(std_value, list) else None
         visualization = save_trajectory_visualization(
-            image_path=args.image,
+            image_path=str(result["image"]),
             instruction=str(navigation["text"]),
             prediction_xy=prediction,
             target_xy=None,

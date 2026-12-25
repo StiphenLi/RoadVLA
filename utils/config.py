@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import math
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 from pathlib import Path
@@ -46,6 +47,9 @@ class DataConfig:
     test_manifest: str = "data/processed/nuscenes-mini/test.jsonl"
     version: str = "v1.0-mini"
     camera: str = "CAM_FRONT"
+    cameras: list[str] = field(default_factory=list)
+    max_camera_time_skew_seconds: float = 0.15
+    collision_supervision: bool = False
     navigation_commands: str | None = None
     command_fallback: str = "map_context"
     map_command_lookahead_meters: float = 35.0
@@ -136,6 +140,12 @@ class LossConfig:
     control_weight: float = 0.05
     uncertainty_regularizer: float = 0.001
     huber_delta: float = 1.0
+    collision_weight: float = 0.0
+    collision_margin_meters: float = 0.5
+    collision_substeps: int = 5
+    ego_length_meters: float = 4.084
+    ego_width_meters: float = 1.85
+    ego_center_offset_meters: float = 0.0
 
 
 @dataclass
@@ -156,6 +166,8 @@ class TrainingConfig:
     keep_last_checkpoints: int = 3
     early_stopping_patience: int = 6
     resume: str | None = None
+    selection_metric: str = "ade"
+    selection_collision_weight: float = 20.0
     loss: LossConfig = field(default_factory=LossConfig)
 
 
@@ -193,14 +205,26 @@ class ExperimentConfig:
             errors.append("data.batch_size must be positive")
         if self.data.num_workers < 0:
             errors.append("data.num_workers must be non-negative")
+        from dataset.cameras import NUSCENES_CAMERAS
+
+        cameras = self.data.cameras
+        if (not isinstance(cameras, list) or len(set(cameras)) != len(cameras)
+                or any(camera not in NUSCENES_CAMERAS for camera in cameras)):
+            errors.append("data.cameras must be a list of unique nuScenes camera names")
+        if cameras and self.data.camera not in cameras:
+            errors.append("data.camera (reference view) must be included in data.cameras")
+        if not math.isfinite(self.data.max_camera_time_skew_seconds) or self.data.max_camera_time_skew_seconds <= 0:
+            errors.append("data.max_camera_time_skew_seconds must be positive")
+        if (cameras or self.data.collision_supervision) and self.data.augmentation.horizontal_flip_probability:
+            errors.append("Horizontal flips are unsupported for calibrated cameras or collision targets")
         augmentation = self.data.augmentation
         for name in ("brightness", "contrast", "saturation"):
             if float(getattr(augmentation, name)) < 0:
                 errors.append(f"data.augmentation.{name} must be non-negative")
         if not 0.0 <= augmentation.horizontal_flip_probability <= 1.0:
             errors.append("data.augmentation.horizontal_flip_probability must be in [0, 1]")
-        if self.data.command_fallback not in {"map_context", "require_external"}:
-            errors.append("data.command_fallback must be map_context or require_external")
+        if self.data.command_fallback not in {"map_context", "require_external", "trajectory_oracle"}:
+            errors.append("data.command_fallback must be map_context, require_external or trajectory_oracle")
         if self.data.map_command_lookahead_meters <= 0:
             errors.append("data.map_command_lookahead_meters must be positive")
         if self.data.map_lane_search_radius_meters <= 0:
@@ -294,6 +318,23 @@ class ExperimentConfig:
             errors.append("training.precision must be auto, fp32, fp16, or bf16")
         if self.training.loss.huber_delta <= 0:
             errors.append("training.loss.huber_delta must be positive")
+        loss = self.training.loss
+        if not isinstance(loss.collision_substeps, int) or loss.collision_substeps < 1:
+            errors.append("training.loss.collision_substeps must be at least 1")
+        for name in ("collision_weight", "collision_margin_meters", "ego_length_meters",
+                     "ego_width_meters", "ego_center_offset_meters"):
+            if not math.isfinite(getattr(loss, name)):
+                errors.append(f"training.loss.{name} must be finite")
+        if loss.ego_length_meters <= 0 or loss.ego_width_meters <= 0 or loss.collision_margin_meters < 0:
+            errors.append("Collision footprint dimensions must be positive; margin must be non-negative")
+        if loss.collision_weight > 0 and not self.data.collision_supervision:
+            errors.append("collision_weight > 0 requires data.collision_supervision=true")
+        if self.training.selection_metric not in {"ade", "planning_score"}:
+            errors.append("training.selection_metric must be ade or planning_score")
+        if self.training.selection_metric == "planning_score" and not self.data.collision_supervision:
+            errors.append("planning_score requires data.collision_supervision=true")
+        if self.training.selection_collision_weight < 0:
+            errors.append("selection_collision_weight must be non-negative")
         for item in dataclasses.fields(self.training.loss):
             if (
                 item.name.endswith("_weight") or item.name == "uncertainty_regularizer"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
@@ -209,16 +209,18 @@ class TrajectoryMetricAccumulator:
         self.counts: dict[str, int] = {}
 
     def update(self, metrics: BatchTrajectoryMetrics) -> None:
-        for item in fields(metrics):
-            value = getattr(metrics, item.name)
+        self.update_values({item.name: getattr(metrics, item.name) for item in fields(metrics)})
+
+    def update_values(self, metrics: Mapping[str, torch.Tensor | None]) -> None:
+        for name, value in metrics.items():
             if value is None:
                 continue
             finite = value.detach().float().flatten()
             finite = finite[torch.isfinite(finite)]
             if not len(finite):
                 continue
-            self.sums[item.name] = self.sums.get(item.name, 0.0) + float(finite.sum().cpu())
-            self.counts[item.name] = self.counts.get(item.name, 0) + int(finite.numel())
+            self.sums[name] = self.sums.get(name, 0.0) + float(finite.sum().cpu())
+            self.counts[name] = self.counts.get(name, 0) + int(finite.numel())
 
     def compute(self) -> dict[str, float]:
         return {

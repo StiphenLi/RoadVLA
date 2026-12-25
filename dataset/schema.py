@@ -14,17 +14,17 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-SCHEMA_VERSION = "roadvla.frame.v2"
+SCHEMA_VERSION = "roadvla.frame.v3"
 
 NAVIGATION_COMMAND_TYPES = frozenset(
     {"turn_left", "turn_right", "go_straight", "follow_lane", "stop"}
 )
-NAVIGATION_COMMAND_SOURCES = frozenset({"external", "map_context", "synthetic_scenario"})
+NAVIGATION_COMMAND_SOURCES = frozenset({"external", "map_context", "synthetic_scenario", "trajectory_oracle"})
 
 
 @dataclass(frozen=True)
 class NavigationCommand:
-    """Navigation intent that is available independently of the trajectory target."""
+    """Navigation intent with explicit provenance, including offline maneuver supervision."""
 
     command_type: str
     text: str
@@ -50,11 +50,11 @@ class NavigationCommand:
             )
         if not self.source_ref.strip():
             errors.append("navigation_command.source_ref must not be empty")
-        if self.target_independent is not True:
-            errors.append("navigation_command must be target-independent")
-        unsafe_source = self.source.lower().replace("-", "_")
-        if any(token in unsafe_source for token in ("target", "trajectory", "future_motion")):
-            errors.append("navigation_command.source must not reference future trajectory targets")
+        if self.source == "trajectory_oracle":
+            if self.target_independent is not False:
+                errors.append("trajectory_oracle commands must declare target_independent=false")
+        elif self.target_independent is not True:
+            errors.append("external/map/synthetic commands must be target-independent")
         if self.issued_at_timestamp_us is not None:
             if self.issued_at_timestamp_us < 0:
                 errors.append("navigation_command.issued_at_timestamp_us must be non-negative")
@@ -208,10 +208,12 @@ class FrameRecord:
     tags: tuple[str, ...] = field(default_factory=tuple)
     metadata: Mapping[str, Any] = field(default_factory=dict)
     schema_version: str = SCHEMA_VERSION
+    camera_views: Mapping[str, Any] = field(default_factory=dict)
+    obstacles: Mapping[str, Any] | None = None
 
     def validate(self, expected_waypoints: int | None = None) -> list[str]:
         errors: list[str] = []
-        if self.schema_version != SCHEMA_VERSION:
+        if self.schema_version not in {SCHEMA_VERSION, "roadvla.frame.v2"}:
             errors.append(
                 f"unsupported schema_version={self.schema_version!r}; expected {SCHEMA_VERSION!r}"
             )
@@ -231,6 +233,20 @@ class FrameRecord:
         if self.ego_state.speed_mps < 0 or not math.isfinite(self.ego_state.speed_mps):
             errors.append("ego_state.speed_mps must be finite and non-negative")
         errors.extend(self.trajectory.validate(expected_waypoints))
+        if self.camera_views:
+            from dataset.cameras import NUSCENES_CAMERAS, camera_features
+
+            for name, view in self.camera_views.items():
+                try:
+                    if name not in NUSCENES_CAMERAS or not view.get("image_path"):
+                        raise ValueError("unknown camera or empty image path")
+                    camera_features(view, self.timestamp_us)
+                except (ValueError, TypeError, KeyError) as error:
+                    errors.append(f"camera_views.{name}: {error}")
+        if self.obstacles is not None:
+            from dataset.obstacles import validate_obstacle_targets
+
+            errors.extend(validate_obstacle_targets(dict(self.obstacles), len(self.trajectory.waypoints)))
         return errors
 
     def to_dict(self) -> dict[str, Any]:
@@ -257,6 +273,8 @@ class FrameRecord:
             tags=tuple(str(item) for item in value.get("tags", [])),
             metadata=dict(value.get("metadata", {})),
             schema_version=str(value.get("schema_version", SCHEMA_VERSION)),
+            camera_views=dict(value.get("camera_views", {})),
+            obstacles=dict(value["obstacles"]) if value.get("obstacles") is not None else None,
         )
 
 

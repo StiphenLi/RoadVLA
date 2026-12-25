@@ -1,8 +1,8 @@
-"""Leakage-safe navigation commands for command-conditioned ego planning.
+"""External and map-derived navigation commands for command-conditioned ego planning.
 
-This module deliberately has no API that accepts a trajectory label. Commands come from an
-external annotation declared target-independent or from the nuScenes map at the current ego
-pose. The logged ego trajectory is never used to choose or phrase the command.
+This module handles target-independent annotations and the legacy map-context heuristic.
+Recorded-maneuver supervision is built explicitly in preprocess_nuscenes and labeled as
+trajectory_oracle. A map heuristic is not proof of the driver's intended branch at a junction.
 """
 
 from __future__ import annotations

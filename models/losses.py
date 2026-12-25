@@ -8,6 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from models.collision import collision_penalty
 from utils.config import LossConfig
 
 
@@ -71,6 +72,9 @@ class CompositeTrajectoryLoss(nn.Module):
         target_yaw: torch.Tensor,
         target_mask: torch.Tensor,
         target_speed: torch.Tensor | None = None,
+        obstacle_boxes: torch.Tensor | None = None,
+        obstacle_mask: torch.Tensor | None = None,
+        obstacle_observation_mask: torch.Tensor | None = None,
     ) -> TrajectoryLossOutput:
         predicted_xy = prediction.trajectory
         if predicted_xy.shape != target_xy.shape:
@@ -150,6 +154,15 @@ class CompositeTrajectoryLoss(nn.Module):
             "control": control_loss * self.config.control_weight,
             "uncertainty": uncertainty_regularizer * self.config.uncertainty_regularizer,
         }
+        if self.config.collision_weight:
+            if obstacle_boxes is None or obstacle_mask is None or obstacle_observation_mask is None:
+                raise ValueError("Collision loss requires annotated obstacle boxes and coverage masks")
+            if not (obstacle_observation_mask[:, 1:].bool() & mask).any():
+                raise ValueError("Collision supervision has no observed valid future timestamps")
+            weighted["collision"] = collision_penalty(
+                predicted_xy, prediction.yaw, obstacle_boxes, obstacle_mask,
+                obstacle_observation_mask, mask, self.config,
+            ) * self.config.collision_weight
         if self.config.cumulative_distance_weight:
             distance_error = F.smooth_l1_loss(
                 cumulative_travel_distance(predicted_xy, mask),

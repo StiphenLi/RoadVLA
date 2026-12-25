@@ -10,6 +10,7 @@ import torch
 from torch import nn
 from tqdm import tqdm
 
+from evaluation.collision import add_selection_score, planning_diagnostics
 from evaluation.metrics import TrajectoryMetricAccumulator, compute_batch_metrics
 from evaluation.report import write_html_report, write_metrics_json
 from evaluation.safety import aggregate_kinematic_statistics, kinematic_violation_rates
@@ -64,6 +65,7 @@ class Evaluator:
                     attention_mask=moved["attention_mask"],
                     ego_pose=moved["ego_pose"],
                     ego_state=moved["ego_state"],
+                    camera_geometry=moved.get("camera_geometry"),
                 )
                 if self.loss_function is not None:
                     loss_output = self.loss_function(
@@ -72,6 +74,9 @@ class Evaluator:
                         target_yaw=moved["trajectory_yaw"],
                         target_mask=moved["trajectory_mask"],
                         target_speed=moved["trajectory_speed"],
+                        obstacle_boxes=moved.get("obstacle_boxes"),
+                        obstacle_mask=moved.get("obstacle_mask"),
+                        obstacle_observation_mask=moved.get("obstacle_observation_mask"),
                     )
                     loss_sum += float(loss_output.total.detach().cpu()) * len(batch["record_ids"])
                     loss_count += len(batch["record_ids"])
@@ -88,6 +93,7 @@ class Evaluator:
                 command_types=batch["command_types"],
             )
             accumulator.update(metrics)
+            accumulator.update_values(planning_diagnostics(output, moved, self.config))
             kinematic_predictions.append(output.trajectory.float().cpu())
             kinematic_masks.append(moved["trajectory_mask"].bool().cpu())
 
@@ -105,6 +111,7 @@ class Evaluator:
                     "instruction": batch["instructions"][index],
                     "navigation_command": batch["metadata"][index]["navigation_command"],
                     "image_path": batch["image_paths"][index],
+                    "view_paths": batch.get("view_paths", [None] * len(batch["record_ids"]))[index],
                     "prediction_xy": prediction_cpu[index].tolist(),
                     "target_xy": target_cpu[index].tolist(),
                     "valid_mask": mask_cpu[index].tolist(),
@@ -135,7 +142,7 @@ class Evaluator:
                         )
                     )
 
-        final_metrics = accumulator.compute()
+        final_metrics = add_selection_score(accumulator.compute(), self.config)
         if loss_count:
             final_metrics["loss"] = loss_sum / loss_count
         sample_count = len(prediction_records)
@@ -169,6 +176,17 @@ class Evaluator:
             "manifest": str(getattr(self.dataloader.dataset, "manifest_path", "")),
             "device": str(self.device),
             "precision": str(self.dtype),
+            "cameras": list(self.config.data.cameras) or [self.config.data.camera],
+            "collision_protocol": "sampled_oriented_bev_annotations" if self.config.data.collision_supervision else "disabled",
+            "collision_substeps": self.config.training.loss.collision_substeps,
+            "collision_training_margin_meters": self.config.training.loss.collision_margin_meters,
+            "ego_center_offset_meters": self.config.training.loss.ego_center_offset_meters,
+            "ego_footprint_meters": [self.config.training.loss.ego_length_meters,
+                                     self.config.training.loss.ego_width_meters],
+            "command_policy": "trajectory_oracle" if (
+                self.config.data.use_trajectory_oracle_commands
+                or self.config.data.command_fallback == "trajectory_oracle"
+            ) else self.config.data.command_fallback,
         }
         write_metrics_json(self.output_dir / "metrics.json", final_metrics, metadata)
         write_html_report(

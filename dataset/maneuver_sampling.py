@@ -50,12 +50,18 @@ def observed_maneuver(record: FrameRecord) -> str:
 class ManeuverBalancedSampler(Sampler[int]):
     """Cycle through motion groups, shuffling each pool before drawing from it."""
 
-    def __init__(self, records: Sequence[FrameRecord], batch_size: int) -> None:
+    def __init__(
+        self, records: Sequence[FrameRecord], batch_size: int, *, rank: int = 0,
+        world_size: int = 1, seed: int | None = None,
+    ) -> None:
+        if batch_size < 1 or world_size < 1 or not 0 <= rank < world_size:
+            raise ValueError("Invalid sampler batch size or distributed rank")
         groups: dict[str, list[int]] = defaultdict(list)
         for index, record in enumerate(records):
             groups[observed_maneuver(record)].append(index)
         self.groups = dict(groups)
-        self.size = len(records) // batch_size * batch_size
+        self.size = len(records) // (batch_size * world_size) * batch_size
+        self.rank, self.world_size, self.seed, self.epoch = rank, world_size, seed, 0
         if not self.size:
             raise ValueError("Maneuver balancing requires at least one full batch")
 
@@ -63,16 +69,22 @@ class ManeuverBalancedSampler(Sampler[int]):
         return self.size
 
     def __iter__(self) -> Iterator[int]:
+        rng = random if self.seed is None else random.Random(self.seed + self.epoch)
         keys = list(self.groups)
-        random.shuffle(keys)
+        rng.shuffle(keys)
         pools: dict[str, list[int]] = {key: [] for key in keys}
-        for index in range(self.size):
+        for index in range(self.size * self.world_size):
             key = keys[index % len(keys)]
             pool = pools[key]
             if not pool:
                 pool.extend(self.groups[key])
-                random.shuffle(pool)
-            yield pool.pop()
+                rng.shuffle(pool)
+            value = pool.pop()
+            if self.rank * self.size <= index < (self.rank + 1) * self.size:
+                yield value
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
 
 
 def main() -> None:

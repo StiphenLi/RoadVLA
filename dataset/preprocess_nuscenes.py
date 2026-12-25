@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import math
 import platform
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 import numpy as np
 from tqdm import tqdm
 
+from dataset.cameras import camera_features, extract_camera_views
 from dataset.geometry import PoseSequence, quaternion_yaw, resample_future_poses
 from dataset.instructions import (
     build_navigation_command,
@@ -24,6 +26,7 @@ from dataset.instructions import (
     navigation_command_tags,
 )
 from dataset.manifest import manifest_fingerprint, split_records_by_scene, write_dataset_bundle
+from dataset.obstacles import extract_obstacle_targets, save_obstacle_sidecar
 from dataset.schema import EgoState, FrameRecord, NavigationCommand, TrajectoryTarget, Waypoint
 from utils.config import DataConfig, ExperimentConfig, load_config
 from utils.paths import portable_path, resolve_project_path
@@ -135,6 +138,11 @@ class NavigationCommandProvider:
             raise KeyError(
                 f"No external navigation command for {identifier}; "
                 "provide an annotation or use command_fallback=map_context"
+            )
+        if self.fallback == "trajectory_oracle":
+            return NavigationCommand(
+                "follow_lane", "Recorded maneuver pending target construction.",
+                "trajectory_oracle", "recorded_future_maneuver", target_independent=False,
             )
         if not location:
             command_type, route_context = "follow_lane", {"reason": "missing_map_location"}
@@ -408,6 +416,37 @@ def process_sample(
         tags=tags,
         metadata=metadata,
     )
+    if navigation_command.source == "trajectory_oracle":
+        from dataset.instructions import render_navigation_instruction
+        from dataset.maneuver_sampling import ORACLE_COMMANDS, observed_maneuver
+
+        command = ORACLE_COMMANDS[observed_maneuver(record)]
+        text = render_navigation_instruction(identifier, command)
+        navigation = NavigationCommand(
+            command, text, "trajectory_oracle", "recorded_future_maneuver",
+            target_independent=False,
+        )
+        record = replace(record, instruction=text, navigation_command=navigation,
+                         tags=navigation_command_tags(navigation), metadata={
+                             **metadata, "command_policy": {
+                                 "source": "trajectory_oracle", "source_ref": navigation.source_ref,
+                                 "target_independent": False,
+                             },
+                         })
+    if data_config.cameras:
+        views = extract_camera_views(nusc, sample, data_config.cameras, current_pose)
+        for name, view in views.items():
+            if not (dataroot / view["image_path"]).is_file():
+                raise FileNotFoundError(f"Required {name} image missing: {view['image_path']}")
+            features = camera_features(view, int(sample_data["timestamp"]))
+            if abs(features[-1]) > data_config.max_camera_time_skew_seconds:
+                raise ValueError(f"Camera {name} exceeds allowed capture-time offset")
+        record = replace(record, camera_views=views)
+    if data_config.collision_supervision:
+        record = replace(record, obstacles=extract_obstacle_targets(
+            nusc, sample, current_pose, int(sample_data["timestamp"]),
+            data_config.num_waypoints, data_config.waypoint_interval,
+        ))
     errors = record.validate(expected_waypoints=data_config.num_waypoints)
     if errors:
         raise ValueError(f"Invalid preprocessed record {identifier}: " + "; ".join(errors))
@@ -465,6 +504,10 @@ def preprocess(
                 )
                 samples_seen += 1
                 if record is not None:
+                    if record.obstacles is not None:
+                        name = hashlib.sha256(record.id.encode("utf-8")).hexdigest()
+                        sidecar = save_obstacle_sidecar(dict(record.obstacles), output_dir / "obstacles" / f"{name}.npz", output_dir)
+                        record = replace(record, obstacles=sidecar)
                     records.append(record)
                 progress.update(1)
                 sample_token = sample.get("next", "")
@@ -492,6 +535,8 @@ def preprocess(
         "dataset": "nuScenes",
         "dataset_version": config.data.version,
         "camera": config.data.camera,
+        "cameras": config.data.cameras or [config.data.camera],
+        "collision_supervision": config.data.collision_supervision,
         "coordinate_convention": {"x": "forward", "y": "left", "yaw": "counter-clockwise"},
         "horizon_seconds": config.data.horizon_seconds,
         "waypoint_interval": config.data.waypoint_interval,
@@ -500,7 +545,10 @@ def preprocess(
         "nearby_object_radius": options.nearby_object_radius,
         "navigation_command_annotations": annotations_path,
         "navigation_command_fallback": command_fallback,
-        "navigation_command_contract": "target_independent",
+        "navigation_command_contract": (
+            "recorded_maneuver_supervision" if command_fallback == "trajectory_oracle"
+            else "target_independent"
+        ),
         "map_command_lookahead_meters": config.data.map_command_lookahead_meters,
         "python": platform.python_version(),
         "fingerprint": manifest_fingerprint(all_split_records),
@@ -511,7 +559,7 @@ def preprocess(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/mini.yaml")
+    parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     parser.add_argument("--min-valid-waypoints", type=int, default=4)
     parser.add_argument("--nearby-object-radius", type=float, default=40.0)
@@ -525,7 +573,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--command-fallback",
-        choices=["map_context", "require_external"],
+        choices=["map_context", "require_external", "trajectory_oracle"],
         default=None,
         help="Behavior when no external command exists; overrides data.command_fallback",
     )

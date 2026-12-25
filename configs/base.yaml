@@ -13,6 +13,9 @@ data:
   test_manifest: data/processed/nuscenes-mini/test.jsonl
   version: v1.0-mini
   camera: CAM_FRONT
+  cameras: []
+  max_camera_time_skew_seconds: 0.15
+  collision_supervision: false
   navigation_commands: null
   command_fallback: map_context
   map_command_lookahead_meters: 35.0
@@ -96,6 +99,8 @@ training:
   # roughly 13 epochs. Keep patience above that ramp so mini runs are not stopped during warmup.
   early_stopping_patience: 20
   resume: null
+  selection_metric: ade
+  selection_collision_weight: 20.0
   loss:
     trajectory_weight: 1.0
     endpoint_weight: 0.5
@@ -107,6 +112,12 @@ training:
     control_weight: 0.05
     uncertainty_regularizer: 0.001
     huber_delta: 1.0
+    collision_weight: 0.0
+    collision_margin_meters: 0.5
+    collision_substeps: 5
+    ego_length_meters: 4.084
+    ego_width_meters: 1.85
+    ego_center_offset_meters: 0.0
 
 evaluation:
   miss_threshold_meters: 2.0

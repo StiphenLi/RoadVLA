@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roadvla"
-version = "0.1.0"
-description = "Command-conditioned Vision-Language-Action ego trajectory planning"
+version = "0.2.0"
+description = "Six-camera command-conditioned ego planning with collision supervision"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
@@ -62,12 +62,12 @@ py-modules = ["train", "infer", "evaluate"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["dataset*", "models*", "training*", "evaluation*", "utils*"]
+include = ["dataset*", "models*", "training*", "evaluation*", "utils*", "scripts*"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-exclude = [".venv", "data", "outputs"]
+exclude = [".venv", "data", "outputs", ".test-runtime*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

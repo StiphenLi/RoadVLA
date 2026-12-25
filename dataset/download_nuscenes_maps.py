@@ -14,7 +14,7 @@ from tqdm import tqdm
 from dataset.download_nuscenes_mini import download_with_resume, sha256_file
 
 DEFAULT_URL = (
-    "https://motional-nuscenes.s3-ap-northeast-1.amazonaws.com/"
+    "https://motional-nuscenes.s3.amazonaws.com/"
     "public/v1.0/nuScenes-map-expansion-v1.3.zip"
 )
 DEFAULT_SHA256 = "9dbc80a095b6b28d9b79fc9a43471a750dc92ca78c6d0db288fd92b34be5a144"

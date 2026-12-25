@@ -38,7 +38,7 @@ def project_checks(root: Path) -> list[Check]:
         "training",
         "evaluation",
         "configs/base.yaml",
-        "configs/mini.yaml",
+        "configs/surround.yaml",
         "configs/trainval.yaml",
         "train.py",
         "infer.py",
@@ -53,7 +53,7 @@ def project_checks(root: Path) -> list[Check]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/mini.yaml")
+    parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument("--require-dataset", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
     parser.add_argument("--check-images", action="store_true", help="Decode every manifest image")
@@ -81,10 +81,17 @@ def model_check(config) -> Check:
     loader = build_dataloader(build_dataset(config.data, "train", False), tokenizer, config.data, False)
     batch = move_to_device(next(iter(loader)), device)
     with autocast_context(device, dtype):
-        prediction = model(**batch)
+        prediction = model(
+            pixel_values=batch["pixel_values"], input_ids=batch["input_ids"],
+            attention_mask=batch["attention_mask"], ego_pose=batch["ego_pose"],
+            ego_state=batch["ego_state"], camera_geometry=batch.get("camera_geometry"),
+        )
         loss = CompositeTrajectoryLoss(config.training.loss, config.data.waypoint_interval)(
             prediction, batch["trajectory"], batch["trajectory_yaw"],
             batch["trajectory_mask"], batch["trajectory_speed"],
+            obstacle_boxes=batch.get("obstacle_boxes"),
+            obstacle_mask=batch.get("obstacle_mask"),
+            obstacle_observation_mask=batch.get("obstacle_observation_mask"),
         ).total
     if not torch.isfinite(loss):
         raise RuntimeError("Non-finite loss on the real training batch")
@@ -94,7 +101,10 @@ def model_check(config) -> Check:
         not torch.isfinite(gradient).all() for gradient in gradients if gradient is not None
     ):
         raise RuntimeError("Missing or non-finite gradients")
-    for name in ("vision_encoder", "language_encoder", "fusion", "action_head"):
+    components = ["vision_encoder", "language_encoder", "fusion", "action_head"]
+    if config.data.cameras:
+        components.extend(["camera_embedding", "camera_geometry_projection"])
+    for name in components:
         parameters = [parameter for parameter in getattr(model, name).parameters()
                       if parameter.requires_grad]
         if parameters and not any(parameter.grad is not None for parameter in parameters):
@@ -136,9 +146,10 @@ def main(argv: list[str] | None = None) -> int:
             if config.data.version == "v1.0-trainval":
                 from dataset.download_nuscenes_trainval import verify_dataset
 
-                errors, expected, available = verify_dataset(dataset_root)
+                errors, expected, available = verify_dataset(
+                    dataset_root, config.data.cameras or [config.data.camera])
                 checks.append(Check("dataset:raw", not errors and expected > 0,
-                                    "; ".join(errors) or f"CAM_FRONT {available}/{expected}"))
+                                    "; ".join(errors) or f"Camera images {available}/{expected}"))
             else:
                 from dataset.download_nuscenes_mini import verify_dataset as verify_mini
 

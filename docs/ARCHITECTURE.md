@@ -1,7 +1,76 @@
-# Architecture
+# Architecture and learning objectives
 
-The planning interface accepts one front-camera RGB image, a navigation command and the current ego state. SigLIP encodes the image, Qwen encodes text, and learned latent queries fuse both modalities with an ego-state embedding. The trajectory decoder uses time-conditioned queries to predict signed XY displacements. Cumulative summation yields twelve points at 0.5-second intervals in the ego coordinate frame.
+## Policy inputs and outputs
 
-The base profile freezes SigLIP and trains the final two Qwen blocks, the fusion layers and the action head. The action head also predicts uncertainty and auxiliary controls. The trajectory objective uses valid waypoints, endpoint, heading, speed, smoothness and control terms. A separate option adds an error on cumulative traveled distance.
+The surround profile consumes RGB pixels `[B,6,3,H,W]`, a navigation command, ego global XY/heading and current speed/acceleration/yaw rate. It also consumes calibrated camera geometry. Neither the future ego trajectory nor future obstacle annotations are input to the policy.
 
-Evaluation reports ADE, FDE, endpoint misses, command compliance and kinematic diagnostics. [Dataset and command provenance](DATASET.md) explains how the recorded target and the navigation input are constructed.
+Camera order is fixed by the configuration and checkpoint: front, front-left, front-right, back, back-left, back-right. Each view is encoded with the **same SigLIP tower**, not six independent networks. View-specific identity embeddings and a learned projection of 22 calibration features are added to each view's patch tokens. The tokens are concatenated and fused with Qwen text tokens and ego-state tokens by learned Perceiver latent queries.
+
+The 22 features are: camera translation in the reference ego frame divided by 10 metres (3), camera-to-reference rotation (9), intrinsic matrix with its first/second row divided by original image width/height (9), and capture-time offset in seconds (1). The camera transform includes ego motion between each capture timestamp and the reference CAM_FRONT timestamp. This is motion compensation of camera poses, not of moving objects.
+
+This fusion is not a metric BEV reconstruction or a pretrained surround perception stack. Geometry is encoded as features; the model must learn how to use it. Additional temporal frames or an explicit occupancy/tracking module would be separate extensions.
+
+The action decoder predicts signed XY increments, integrates them into positions and derives headings/speeds. It optionally predicts diagonal positional uncertainty and auxiliary acceleration/curvature. The default output has 12 points at 0.5 s, in the **fixed current ego frame**: +X forward, +Y left, counter-clockwise yaw. The base surround configuration freezes SigLIP and trains the last two Qwen blocks, fusion, camera modules and action head.
+
+## Imitation and navigation
+
+For observations x, command c and recorded trajectory y, training minimizes an objective on f(x,c) versus y. The command must correspond to the demonstration. One scene provides one recorded continuation; other examples teach other maneuvers. The model is not given three ground-truth continuations at every junction.
+
+The default preprocessing derives the coarse command from the recorded maneuver. This is declared `source=trajectory_oracle, target_independent=false`. It supplies maneuver information, not the future waypoint coordinates. Evaluation under this condition is imitation **given the recorded maneuver**, not proof of autonomous route selection. Independent route instructions are also supported; see [data](DATASET.md).
+
+## Existing trajectory terms
+
+With uncertainty enabled, the main trajectory term is diagonal Gaussian NLL up to an additive constant:
+
+```text
+mean_valid [ 0.5 * (predicted_xy - target_xy)^2 * exp(-2*log_std) + log_std ]
+```
+
+Without uncertainty, Huber error is used. Additional weighted terms are final-point SmoothL1, second-difference matching, heading cosine error, speed SmoothL1, auxiliary control SmoothL1, log-standard-deviation regularization and optional cumulative traveled-distance SmoothL1. Invalid/padded targets are excluded. These terms retain imitation and progression rather than rewarding a planner solely for stopping.
+
+## Collision supervision
+
+Annotations provide tracked oriented obstacle boxes on times 0, 0.5, ..., 6 seconds. Each box is `(x,y,yaw,length,width)` in the same reference ego frame. nuScenes stores object size as width/length/height; preprocessing converts that order. All annotated instances encountered within the time window are retained, including those appearing in later frames. No nearest-N truncation is used.
+
+Translation and size are linearly interpolated between sufficiently close annotations of the same instance; yaw follows its shortest angular path. No extrapolation is performed past track observations or scene boundaries. Agent validity and scene-observation coverage are separate masks.
+
+For the predicted ego rectangle and an obstacle rectangle, project their centers and half-extents onto both rectangles' longitudinal/lateral axes. For each of these four axes a:
+
+```text
+gap_a = abs((obstacle_center - ego_center) dot a)
+        - projected_ego_half_extent - projected_obstacle_half_extent
+g = max_a gap_a
+```
+
+This separating-axis gap is positive for separated rectangles, nonpositive for touching/overlapping rectangles. It is **not exact Euclidean clearance**.
+
+The collision penalty at an observed instant is:
+
+```text
+max_over_valid_obstacles relu(margin - g)^2
+```
+
+Average across observed instants and then observed examples. Taking the worst obstacle avoids diluting the loss when more distant objects are present. The default margin is 0.5 m in this SAT-gap definition. The penalty is piecewise differentiable in the predicted positions and headings; symmetric/tied configurations can have zero subgradients, so this objective is combined with imitation.
+
+Both ego and obstacle boxes are sampled five times per 0.5-second interval by default, including its endpoint. At interior samples both endpoint observations must be valid; a newly observed actor can still be checked at its first valid endpoint. This reduces missed between-waypoint collisions but is **not continuous-time collision detection**.
+
+The configurable ego footprint defaults to length 4.084 m, width 1.85 m, with zero longitudinal center offset. These are modeling assumptions, not a guarantee that the footprint exactly matches every dataset vehicle. Adjust dimensions and `ego_center_offset_meters` to the reference point used in your experiment. Evaluation uses the same footprint but zero proximity margin for actual overlap.
+
+## Complete objective and selection
+
+```text
+L = L_existing_trajectory_terms
+    + collision_weight * L_collision
+```
+
+The main profile also enables a cumulative-distance term. No drivable-area/off-road penalty is currently implemented; map downloads do not imply that map geometry enters this policy.
+
+The default checkpoint selection minimizes:
+
+```text
+planning_score = validation_ADE + 20 * validation_collision_rate
+```
+
+Collision rate is a fraction in [0,1]; 20 is an explicit configurable scalarization coefficient with metre units. It is not a proven optimum. Inspect FDE, progress, command compliance, collision coverage and ground-truth collision rate before interpreting the selected checkpoint. Alternative weights must be chosen on validation, never on the internal test set.
+
+See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for commands.

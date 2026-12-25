@@ -1,25 +1,101 @@
-# nuScenes data
+# Data, cameras and command supervision
 
-RoadVLA uses the front-camera keyframes, current vehicle state and future ego poses in nuScenes `v1.0-trainval`. The full corpus contains 34,149 front-camera keyframes from 850 scenes. The reference run used only this camera. Download instructions, extraction and checks are in the [training guide](TRAINING.md#2-download-and-prepare-nuscenes).
+## Required nuScenes content
 
-The three manifests use seeded splits by scene within trainval. The internal test split is distinct from the official nuScenes test release. Examples near the end of a scene may have fewer than twelve valid future waypoints. The validity mask excludes unavailable targets. XY coordinates are in the current ego frame, with positive X forward and positive Y left.
+The main configuration uses `v1.0-trainval`, its metadata/annotations, and all six keyframe camera folders:
 
-## Navigation inputs
-
-- `map_context` estimates a command from the current pose and map topology. It never generates `stop`. At ambiguous junctions or missing connectivity the code can return `follow_lane`.
-- `require_external` requires an independent annotation for every example used. Supply `data.navigation_commands` as JSON with top-level `source_ref`, `target_independent: true` and a `commands` mapping keyed by sample token or frame ID. Each record needs `command_type` and may include `text` and `issued_at_timestamp_us`. An issue timestamp cannot be later than the frame.
-- The [balanced training profile](../configs/trainval_balanced.yaml) assigns commands from the recorded future motion when examples are loaded. It uses traveled distance, final lateral displacement and heading change. Labels are `stop`, `turn_left`, `turn_right`, `go_straight` and `follow_lane`. The last label covers residual motions. The loader records the source and marks it as `target_independent: false`. The resulting benchmark measures how closely the predicted trajectory matches the recording when the maneuver is supplied.
-
-The optional maneuver sampler cycles among observed classes and shuffles within each class. In the published run, an eight-image training batch contains examples from all five classes. Validation and test retain their natural distributions.
-
-## Official full archive download
-
-After accepting the [nuScenes terms](https://www.nuscenes.org/terms-of-use), use the resumable selective loader if you prefer the official archives. It processes the ten archives in sequence and retains the front-camera keyframes. Expect about 315 GB of network traffic and at least 70 GB of temporary dataset storage.
-
-```bash
-python -m dataset.download_nuscenes_trainval --root datasets/nuscenes --archive-dir datasets/nuscenes-archives
-python -m dataset.download_nuscenes_trainval --root datasets/nuscenes --verify-only
-python -m dataset.download_nuscenes_maps --root datasets/nuscenes
+```text
+data/nuscenes/
+  v1.0-trainval/*.json
+  samples/CAM_FRONT/
+  samples/CAM_FRONT_LEFT/
+  samples/CAM_FRONT_RIGHT/
+  samples/CAM_BACK/
+  samples/CAM_BACK_LEFT/
+  samples/CAM_BACK_RIGHT/
+  maps/expansion/*.json
 ```
 
-If the endpoint requires sign-in, download the official archives from the [nuScenes download page](https://www.nuscenes.org/nuscenes#download) into the archive directory, then rerun the loader. The loader resumes from partial downloads and verifies images against metadata.
+Download and verify:
+
+```bash
+python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives --cameras all
+python -m dataset.download_nuscenes_maps --root data/nuscenes
+python -m dataset.download_nuscenes_trainval --root data/nuscenes --cameras all --verify-only
+python -m dataset.download_nuscenes_maps --root data/nuscenes --verify-only
+```
+
+The official downloader downloads ten complete compressed blob archives sequentially and retains selected `samples/CAM_*` files. It does not retain LiDAR, radar or sweeps. This does not make the network transfer camera-only: official archives still contain other sensors. Reserve storage for the largest compressed archive, all retained images, metadata/maps, model caches and retained plus temporary checkpoint files.
+
+Downloads resume using partial files. Completed extraction receipts are checked against the requested camera set and extracted file sizes. An old front-only receipt cannot cause a six-camera download to be skipped. If you already extracted only CAM_FRONT and deleted official archives, obtaining the other views may require downloading those archives again.
+
+The default official endpoints may change. If access requires your nuScenes login, download the official ten blob archives and metadata from the [nuScenes download page](https://www.nuscenes.org/nuscenes#download) into `data/nuscenes-archives`, preserving their names, and rerun the command. `--base-url` supports an alternative authorized archive base URL. Accept the [dataset terms](https://www.nuscenes.org/terms-of-use).
+
+The old community CAM_FRONT mirror is **not sufficient** for the surround profile. No particular all-camera Hugging Face mirror is assumed or required.
+
+## Preprocessing
+
+```bash
+python -m dataset.preprocess_nuscenes --config configs/surround.yaml
+```
+
+The reference time/frame is the current CAM_FRONT ego pose. Other camera transforms are expressed in that frame, including capture-time ego motion. Excessive camera timestamp offsets, missing images and invalid calibration fail rather than silently dropping views.
+
+Schema v3 adds `camera_views` and `obstacles`. Schema v2 remains readable for legacy single-camera runs. Regenerate manifests for the new profile; adding fields to YAML does not create missing data.
+
+For full-trainval memory use, obstacle arrays are saved as compressed, pickle-free NPZ sidecars in the processed directory. Manifests hold relative paths, shape metadata and SHA-256 digests; the loader reads targets lazily per example and preflight verifies checksums. Copy the entire processed directory, including `obstacles/`, when moving manifests. Inline targets remain supported for small fixtures. Fingerprints use sorted per-record SHA-256 digests and include sidecar checksums; this v3 format is not comparable to historical v2 fingerprint strings.
+
+Future ego poses are interpolated on the action time grid without extrapolation. The default keeps examples with at least four valid future waypoints; trailing unavailable points are padded and masked. Use `--min-valid-waypoints 12` for complete six-second targets, and record that filtering choice in experiments.
+
+The seeded train/validation/internal-test split is disjoint by scene within trainval. **The internal test split is not the official nuScenes test release and its scores are not directly comparable to papers using official train/validation splits or other horizons.** The full-corpus preflight checks all 850 trainval scenes are represented. Do not use `--max-samples` for the long run.
+
+## Obstacle supervision
+
+Preprocessing reads `sample_annotation` and instance identity to produce future oriented boxes with an initial t=0 box, per-agent validity and a scene-observation mask. Raw LiDAR files are not needed to use these metadata annotations.
+
+A missing track observation is not extrapolated. A scene with available annotation timestamps and no valid annotated obstacles differs from a scene with no annotation coverage. These masks are carried through loss and evaluation. Annotations only represent labeled objects; they do not establish that all physical obstacles or road boundaries have been captured. See [geometry details](ARCHITECTURE.md).
+
+## Navigation command policies
+
+The main surround profile uses `command_fallback: trajectory_oracle`. It classifies recorded motion using traveled distance, endpoint heading and lateral displacement:
+
+- Under 1 m traveled: `stop`.
+- Endpoint yaw at least +25 degrees and lateral displacement at least +3 m: `turn_left`.
+- Endpoint yaw at most -25 degrees and lateral displacement at most -3 m: `turn_right`.
+- Absolute endpoint yaw at most 10 degrees and lateral displacement at most 2 m: `go_straight`.
+- Otherwise: `follow_lane`, a residual maneuver category.
+
+These heuristic labels describe the observed horizon, not a full navigation route. A stop label denotes a nearly stationary recording, not a comprehensive braking demonstration. Partial horizons or curved lanes can produce ambiguous labels. Command compliance is a diagnostic, not a perfect route judge.
+
+The label is saved in each manifest with `source=trajectory_oracle`, `source_ref=recorded_future_maneuver` and `target_independent=false`. This is intentional offline maneuver supervision. It is not a claim that the route was independently observed. The model does not receive the future XY coordinates as observations.
+
+For independent navigation labels, provide a JSON file and set `command_fallback: require_external`:
+
+```json
+{
+  "source_ref": "my-route-annotations",
+  "target_independent": true,
+  "commands": {
+    "SAMPLE_TOKEN": {
+      "command_type": "turn_right",
+      "issued_at_timestamp_us": 1530000000000000
+    }
+  }
+}
+```
+
+```bash
+python -m dataset.preprocess_nuscenes --config configs/surround.yaml --navigation-commands route_commands.json --command-fallback require_external
+```
+
+Use matching `data.navigation_commands` and `data.command_fallback` settings in your saved training configuration, for example CLI `--set data.navigation_commands=route_commands.json --set data.command_fallback=require_external`. External entries take priority over the oracle fallback. Attest independence only for genuine route annotations known by the capture time. These instructions must match the recorded maneuver for imitation training; the preflight catches clearly opposite left/right demonstrations but cannot verify every route.
+
+The legacy `map_context` heuristic uses current map topology. It does not know the driver's intended branch at ambiguous junctions and is not the main training recipe. Map expansion files are available for that option and later map-based experiments; the surround policy does not directly consume map features.
+
+Never relabel one right-turn recording as a left-turn training example while keeping its right-turn target. To supervise several continuations of the identical scene, obtain additional valid demonstrations or simulator rollouts.
+
+## Sampling and augmentation
+
+Only training uses maneuver balancing. It oversamples rare observed maneuver groups; validation/test keep their natural distribution. Effective batch size is physical batch size × accumulation steps × GPU count. A physical batch of one does not contain every maneuver; balancing operates across batches.
+
+Camera order and calibration must stay consistent. Calibrated multi-view and collision-supervised profiles reject horizontal flips; implementing such augmentation would also require updating cameras, geometry and obstacle targets. Color augmentation does not modify trajectory geometry.

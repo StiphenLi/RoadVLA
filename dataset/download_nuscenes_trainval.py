@@ -1,9 +1,9 @@
-"""Download nuScenes trainval while retaining only CAM_FRONT keyframe images.
+"""Download nuScenes trainval while retaining selected camera keyframe images.
 
 The official trainval blobs are distributed as ten large compressed tar archives.  They must
 still be downloaded in full, but this module extracts each archive sequentially and keeps only
-``samples/CAM_FRONT``.  Archives are removed after extraction by default, so peak disk usage is
-one blob archive plus the retained front-camera images.
+the selected ``samples/CAM_*`` directories. Use --cameras all for the surround profile.
+Archives are removed after extraction by default; raw LiDAR/radar/sweeps are not retained.
 """
 
 from __future__ import annotations
@@ -15,11 +15,13 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from tqdm import tqdm
 
+from dataset.cameras import NUSCENES_CAMERAS
 from dataset.download_nuscenes_mini import download_with_resume
 from utils.serialization import atomic_write_json
 
@@ -63,25 +65,27 @@ def _target_path(destination: Path, member_name: str) -> tuple[PurePosixPath, Pa
     return relative, target
 
 
-def extract_cam_front(
-    archive_path: str | Path, destination: str | Path, *, receipt_url: str | None = None
+def extract_camera_samples(
+    archive_path: str | Path, destination: str | Path, *,
+    cameras: Sequence[str] = ("CAM_FRONT",), receipt_url: str | None = None,
 ) -> int:
-    """Stream one official blob archive and retain regular CAM_FRONT sample files only."""
+    """Stream one official blob archive, retaining only the requested keyframe cameras."""
 
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     extracted = 0
     files = []
+    prefixes = {PurePosixPath("samples") / camera for camera in cameras}
     description = f"Extracting {Path(archive_path).name}"
     with tarfile.open(archive_path, mode="r|gz") as archive, tqdm(
         desc=description, unit="image"
     ) as progress:
         for member in archive:
             relative, target = _target_path(destination, member.name)
-            if relative == RETAINED_PREFIX and member.isdir():
+            if relative in prefixes and member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue
-            if RETAINED_PREFIX not in relative.parents:
+            if not any(prefix in relative.parents for prefix in prefixes):
                 continue
             if member.issym() or member.islnk():
                 raise RuntimeError(f"Archive contains unsupported link: {member.name}")
@@ -112,12 +116,17 @@ def extract_cam_front(
             progress.update(1)
     if receipt_url is not None:
         if not files:
-            raise RuntimeError(f"Archive contains no CAM_FRONT images: {archive_path}")
+            raise RuntimeError(f"Archive contains no requested camera images: {archive_path}")
         atomic_write_json(
             destination / ".roadvla-downloads" / f"{Path(archive_path).name}.json",
-            {"url": receipt_url, "files": files},
+            {"url": receipt_url, "files": files, "cameras": list(cameras)},
         )
     return extracted
+
+
+def extract_cam_front(archive_path, destination, *, receipt_url=None) -> int:
+    """Backward-compatible single-view extraction API."""
+    return extract_camera_samples(archive_path, destination, receipt_url=receipt_url)
 
 
 def _load_table(root: Path, name: str) -> list[dict[str, Any]]:
@@ -129,8 +138,8 @@ def _load_table(root: Path, name: str) -> list[dict[str, Any]]:
     return value
 
 
-def expected_cam_front_files(root: str | Path) -> list[Path]:
-    """Return CAM_FRONT keyframe files referenced by the official metadata tables."""
+def expected_camera_files(root: str | Path, cameras: Sequence[str]) -> list[Path]:
+    """Return requested keyframe files referenced by the official metadata tables."""
 
     root = Path(root)
     sensors = {row["token"]: row for row in _load_table(root, "sensor")}
@@ -139,12 +148,17 @@ def expected_cam_front_files(root: str | Path) -> list[Path]:
     for row in _load_table(root, "sample_data"):
         calibration = calibrated.get(row.get("calibrated_sensor_token"))
         sensor = sensors.get(calibration.get("sensor_token")) if calibration else None
-        if sensor and sensor.get("channel") == "CAM_FRONT" and row.get("is_key_frame"):
+        if sensor and sensor.get("channel") in cameras and row.get("is_key_frame"):
             filename = _normalized_member_path(str(row["filename"]))
-            if RETAINED_PREFIX not in filename.parents:
-                raise RuntimeError(f"Unexpected CAM_FRONT filename in metadata: {filename}")
+            prefix = PurePosixPath("samples") / sensor["channel"]
+            if prefix not in filename.parents:
+                raise RuntimeError(f"Unexpected camera filename in metadata: {filename}")
             expected.append(Path(*filename.parts))
     return expected
+
+
+def expected_cam_front_files(root: str | Path) -> list[Path]:
+    return expected_camera_files(root, ("CAM_FRONT",))
 
 
 def verify_metadata(root: str | Path) -> list[str]:
@@ -157,17 +171,17 @@ def verify_metadata(root: str | Path) -> list[str]:
     return errors
 
 
-def verify_dataset(root: str | Path) -> tuple[list[str], int, int]:
+def verify_dataset(root: str | Path, cameras: Sequence[str] = ("CAM_FRONT",)) -> tuple[list[str], int, int]:
     root = Path(root)
     errors = verify_metadata(root)
     if errors:
         return errors, 0, 0
     try:
-        expected = expected_cam_front_files(root)
+        expected = expected_cam_front_files(root) if tuple(cameras) == ("CAM_FRONT",) else expected_camera_files(root, cameras)
     except (KeyError, OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
         return [f"Could not validate nuScenes metadata: {error}"], 0, 0
     if not expected:
-        return ["Metadata references no CAM_FRONT keyframes"], 0, 0
+        return ["Metadata references no requested camera keyframes"], 0, 0
     missing: list[Path] = []
     for relative in expected:
         path = root / relative
@@ -175,7 +189,10 @@ def verify_dataset(root: str | Path) -> tuple[list[str], int, int]:
             missing.append(relative)
     if missing:
         preview = ", ".join(str(path) for path in missing[:5])
-        errors.append(f"Missing {len(missing)} CAM_FRONT keyframes (first: {preview})")
+        errors.append(f"Missing {len(missing)} camera keyframes (first: {preview})")
+    for camera in cameras:
+        if not any(path.parts[1] == camera for path in expected):
+            errors.append(f"Metadata references no {camera} keyframes")
     return errors, len(expected), len(expected) - len(missing)
 
 
@@ -233,13 +250,15 @@ def _download_archive(
         )
 
 
-def _completed_archive(root: Path, archive_name: str, url: str) -> bool:
+def _completed_archive(
+    root: Path, archive_name: str, url: str, cameras: Sequence[str] = ("CAM_FRONT",),
+) -> bool:
     """A completion receipt is valid only while all its extracted files remain intact."""
     receipt = root / ".roadvla-downloads" / f"{archive_name}.json"
     try:
         payload = json.loads(receipt.read_text(encoding="utf-8"))
         files = payload["files"]
-        return bool(files) and payload["url"] == url and all(
+        return bool(files) and set(cameras).issubset(payload.get("cameras", ["CAM_FRONT"])) and payload["url"] == url and all(
             (root / name).is_file() and (root / name).stat().st_size == size
             for name, size in files
         )
@@ -267,28 +286,33 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--keep-archives", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--cameras", nargs="+", default=["CAM_FRONT"],
+                        help="Camera names, or 'all' for all six cameras (no sweeps)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    cameras = list(NUSCENES_CAMERAS) if args.cameras == ["all"] else args.cameras
+    if not cameras or len(set(cameras)) != len(cameras) or any(name not in NUSCENES_CAMERAS for name in cameras):
+        raise ValueError("--cameras must contain unique nuScenes names or just 'all'")
     root = args.root.resolve()
     archive_dir = (args.archive_dir or root.parent / "nuscenes-archives").resolve()
     if args.verify_only:
-        errors, expected_count, available = verify_dataset(root)
+        errors, expected_count, available = verify_dataset(root, cameras)
         if errors:
             print("Selective nuScenes trainval verification failed:", file=sys.stderr)
             print("\n".join(f"- {error}" for error in errors), file=sys.stderr)
-            print(f"CAM_FRONT keyframes: {available}/{expected_count}", file=sys.stderr)
+            print(f"Camera keyframes: {available}/{expected_count}", file=sys.stderr)
             return 1
         print(f"Selective nuScenes trainval is valid: {root}")
-        print(f"CAM_FRONT keyframes: {available}/{expected_count}")
+        print(f"Camera keyframes: {available}/{expected_count}; views={cameras}")
         return 0
 
     root.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     if not args.force:
-        errors, expected_count, available = verify_dataset(root)
+        errors, expected_count, available = verify_dataset(root, cameras)
         if not errors and expected_count > 0:
             print(f"Selective nuScenes trainval already complete: {available}/{expected_count}")
             return 0
@@ -307,12 +331,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"nuScenes trainval metadata already exists: {root / VERSION}")
 
-    expected = expected_cam_front_files(root)
-    print(f"Metadata references {len(expected)} CAM_FRONT keyframes.")
+    expected = expected_cam_front_files(root) if cameras == ["CAM_FRONT"] else expected_camera_files(root, cameras)
+    print(f"Metadata references {len(expected)} requested camera keyframes.")
     for index, archive_name in enumerate(BLOB_ARCHIVES, start=1):
         archive = archive_dir / archive_name
         url = f"{args.base_url.rstrip('/')}/{archive_name}"
-        if not args.force and _completed_archive(root, archive_name, url):
+        if not args.force and _completed_archive(root, archive_name, url, cameras):
             print(f"Part {index}/{len(BLOB_ARCHIVES)} already extracted and verified; skipping.")
             continue
         _download_archive(
@@ -322,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
             args.force,
             args.download_tool,
         )
-        extracted = extract_cam_front(archive, root, receipt_url=url)
+        extracted = extract_camera_samples(archive, root, cameras=cameras, receipt_url=url)
         available = sum(1 for path in expected if (root / path).is_file())
         print(
             f"Part {index}/{len(BLOB_ARCHIVES)} complete: {extracted} new images; "
@@ -331,11 +355,11 @@ def main(argv: list[str] | None = None) -> int:
         if not args.keep_archives:
             archive.unlink(missing_ok=True)
 
-    errors, expected_count, available = verify_dataset(root)
+    errors, expected_count, available = verify_dataset(root, cameras)
     if errors:
         raise RuntimeError("Selective trainval dataset is incomplete:\n- " + "\n- ".join(errors))
     print(f"Selective nuScenes trainval ready at: {root}")
-    print(f"CAM_FRONT keyframes: {available}/{expected_count}")
+    print(f"Camera keyframes: {available}/{expected_count}; views={cameras}")
     return 0
 
 

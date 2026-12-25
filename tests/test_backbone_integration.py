@@ -10,8 +10,9 @@ import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM, SiglipVisionConfig, SiglipVisionModel
 
 from models.language_encoder import QwenLanguageEncoder
+from models.roadvla import RoadVLA
 from models.vision_encoder import SiglipVisionEncoder
-from utils.config import LanguageConfig, VisionConfig
+from utils.config import ExperimentConfig, LanguageConfig, VisionConfig
 
 
 class BackboneIntegrationTests(unittest.TestCase):
@@ -71,6 +72,44 @@ class BackboneIntegrationTests(unittest.TestCase):
         gradient = tower.encoder.layers[-1].self_attn.q_proj.weight.grad
         self.assertIsNotNone(gradient)
         self.assertTrue(torch.isfinite(gradient).all())
+
+    def test_all_six_views_receive_gradients_through_actual_transformers(self):
+        from dataset.cameras import NUSCENES_CAMERAS
+
+        config = ExperimentConfig()
+        config.data.cameras = list(NUSCENES_CAMERAS)
+        config.data.image_size = 32
+        config.data.num_waypoints = 2
+        config.data.horizon_seconds = 1.
+        config.model.vision = VisionConfig(output_dim=32, unfreeze_last_n_layers=1)
+        config.model.language.output_dim = 32
+        config.model.fusion.hidden_dim = 32
+        config.model.fusion.num_heads = 4
+        config.model.fusion.num_layers = 1
+        config.model.fusion.num_latents = 4
+        config.model.action_head.hidden_dim = 32
+        config.model.action_head.num_heads = 4
+        config.model.action_head.num_layers = 1
+        config.model.action_head.num_waypoints = 2
+        vision = SiglipVisionModel(SiglipVisionConfig(
+            hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+            num_attention_heads=4, image_size=32, patch_size=16,
+        ))
+        _, language = self.qwen()
+        with (
+            patch("transformers.SiglipVisionModel.from_pretrained", return_value=vision),
+            patch("models.roadvla.build_language_encoder", return_value=language),
+        ):
+            model = RoadVLA(config)
+        with torch.no_grad():
+            cast(Any, model.action_head.delta_head[-1]).weight.normal_(std=.01)
+        pixels = torch.randn(1, 6, 3, 32, 32, requires_grad=True)
+        output = model(pixels, torch.tensor([[1, 2, 3, 4]]), torch.ones(1, 4, dtype=torch.long),
+                       camera_geometry=torch.randn(1, 6, 22))
+        output.trajectory.sum().backward()
+        assert pixels.grad is not None
+        self.assertTrue(torch.isfinite(pixels.grad).all())
+        self.assertTrue((pixels.grad.flatten(2).abs().sum(-1) > 0).all())
 
 
 if __name__ == "__main__":

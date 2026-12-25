@@ -46,20 +46,23 @@ def write_manifest(path: str | Path, records: Iterable[FrameRecord]) -> int:
 
 
 def manifest_fingerprint(records: Iterable[FrameRecord]) -> str:
-    """Return an order-independent SHA-256 fingerprint for a record collection."""
+    """Hash sorted per-record digests; bounded strings, independent of collection order.
+
+    This v3 fingerprint format includes obstacle-sidecar digests via their manifest entries.
+    Historical v2 fingerprints used concatenated canonical strings and are not comparable.
+    """
     digest = hashlib.sha256()
     canonical = [
-        json.dumps(
+        hashlib.sha256(json.dumps(
             FrameRecord.from_dict(record.to_dict()).to_dict(),
             sort_keys=True,
             ensure_ascii=False,
             separators=(",", ":"),
-        )
+        ).encode("utf-8")).digest()
         for record in records
     ]
     for value in sorted(canonical):
-        digest.update(value.encode("utf-8"))
-        digest.update(b"\n")
+        digest.update(value)
     return digest.hexdigest()
 
 
@@ -154,6 +157,7 @@ def _dataset_stats(split_records: Mapping[str, Sequence[FrameRecord]]) -> dict[s
         "navigation_commands": dict(sorted(command_counts.items())),
         "navigation_command_sources": dict(sorted(source_counts.items())),
         "fingerprint": manifest_fingerprint(all_records),
+        "fingerprint_format": "sha256-sorted-record-sha256-v3",
     }
 
 
@@ -176,6 +180,7 @@ def write_dataset_bundle(
             "asset_root": portable_path(asset_root, destination),
             "splits": {split: len(split_records.get(split, ())) for split in SPLITS},
             "fingerprint": stats["fingerprint"],
+            "fingerprint_format": stats["fingerprint_format"],
         }
     )
     atomic_write_json(destination / "metadata.json", metadata_value)

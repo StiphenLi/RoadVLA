@@ -13,10 +13,12 @@ import torch
 from PIL import Image, ImageFile
 from torch.utils.data import DataLoader, Dataset, Sampler
 
+from dataset.cameras import CAMERA_FEATURE_DIM, camera_features
 from dataset.geometry import quaternion_yaw
 from dataset.instructions import render_navigation_instruction
 from dataset.maneuver_sampling import ORACLE_COMMANDS, ManeuverBalancedSampler, observed_maneuver
 from dataset.manifest import read_manifest
+from dataset.obstacles import load_obstacle_targets
 from dataset.schema import FrameRecord
 from utils.config import AugmentationConfig, DataConfig, ExperimentConfig
 from utils.paths import resolve_manifest_asset, resolve_project_path
@@ -48,6 +50,11 @@ class RoadVLASample:
     record_id: str
     image_path: str
     metadata: dict[str, Any]
+    camera_geometry: torch.Tensor | None = None
+    view_paths: dict[str, str] | None = None
+    obstacle_boxes: torch.Tensor | None = None
+    obstacle_mask: torch.Tensor | None = None
+    obstacle_observation_mask: torch.Tensor | None = None
 
 
 class RoadVLADataset(Dataset[RoadVLASample]):
@@ -69,12 +76,20 @@ class RoadVLADataset(Dataset[RoadVLASample]):
         expected_waypoints: int | None = None,
         image_loader: Callable[[Path], Image.Image] | None = None,
         use_trajectory_oracle_commands: bool = False,
+        cameras: Sequence[str] = (),
+        collision_supervision: bool = False,
+        max_camera_time_skew_seconds: float = 0.15,
     ) -> None:
         self.manifest_path = resolve_project_path(manifest_path)
         self.dataset_root = resolve_project_path(dataset_root)
         self.image_size = int(image_size)
+        self.cameras = tuple(cameras)
+        self.collision_supervision = collision_supervision
+        self.max_camera_time_skew_seconds = max_camera_time_skew_seconds
         self.augmentation = augmentation or AugmentationConfig(enabled=False)
         self.normalization = normalization or ImageNormalization()
+        if self.augmentation.horizontal_flip_probability and (self.cameras or collision_supervision):
+            raise ValueError("Horizontal flips are unsupported with camera geometry or obstacle targets")
         self.records = read_manifest(self.manifest_path, validate=validate_records)
         self.oracle_commands = (
             [ORACLE_COMMANDS[observed_maneuver(record)] for record in self.records]
@@ -134,6 +149,37 @@ class RoadVLADataset(Dataset[RoadVLASample]):
             random.random() < self.augmentation.horizontal_flip_probability
         )
         pixel_values = self._transform_image(image, flip=flip)
+        geometry = None
+        view_paths = None
+        if self.cameras:
+            images, features, view_paths = [], [], {}
+            for name in self.cameras:
+                if name not in record.camera_views:
+                    raise ValueError(f"Record {record.id}: missing required camera {name}; reprocess data")
+                view = record.camera_views[name]
+                view_path = resolve_manifest_asset(view["image_path"], self.manifest_path, self.dataset_root)
+                view_paths[name] = str(view_path)
+                images.append(self._transform_image(self.image_loader(view_path), flip=False))
+                values = camera_features(view, record.timestamp_us)
+                if abs(values[-1]) > self.max_camera_time_skew_seconds:
+                    raise ValueError(f"Record {record.id}: excessive camera time offset for {name}")
+                features.append(values)
+            pixel_values = torch.stack(images)
+            geometry = torch.tensor(features, dtype=torch.float32).reshape(len(self.cameras), CAMERA_FEATURE_DIM)
+        obstacle_boxes = obstacle_mask = obstacle_observation_mask = None
+        if self.collision_supervision:
+            target = record.obstacles
+            if target is None:
+                raise ValueError(f"Record {record.id}: missing collision targets; reprocess data")
+            target = load_obstacle_targets(dict(target), self.manifest_path)
+            steps = len(record.trajectory.waypoints) + 1
+            agents = target["agents"]
+            obstacle_boxes = torch.zeros(max(1, len(agents)), steps, 5, dtype=torch.float32)
+            obstacle_mask = torch.zeros(max(1, len(agents)), steps, dtype=torch.bool)
+            for actor, agent in enumerate(agents):
+                obstacle_boxes[actor] = torch.tensor(agent["boxes"], dtype=torch.float32)
+                obstacle_mask[actor] = torch.tensor(agent["valid_mask"], dtype=torch.bool)
+            obstacle_observation_mask = torch.tensor(target["observation_mask"], dtype=torch.bool)
 
         trajectory = torch.tensor(record.trajectory.as_xy(), dtype=torch.float32)
         yaw = torch.tensor(record.trajectory.as_yaw(), dtype=torch.float32)
@@ -182,6 +228,9 @@ class RoadVLADataset(Dataset[RoadVLASample]):
             command_source=navigation_metadata["source"],
             record_id=record.id,
             image_path=str(path),
+            camera_geometry=geometry, view_paths=view_paths,
+            obstacle_boxes=obstacle_boxes, obstacle_mask=obstacle_mask,
+            obstacle_observation_mask=obstacle_observation_mask,
             metadata={
                 "scene_token": record.scene_token,
                 "sample_token": record.sample_token,
@@ -254,6 +303,26 @@ class RoadVLACollator:
             "image_paths": [sample.image_path for sample in samples],
             "metadata": [sample.metadata for sample in samples],
         }
+        if any(sample.camera_geometry is not None for sample in samples):
+            if not all(sample.camera_geometry is not None for sample in samples):
+                raise ValueError("Cannot mix single-camera and multi-camera samples")
+            result["camera_geometry"] = torch.stack([cast(torch.Tensor, sample.camera_geometry) for sample in samples])
+            result["view_paths"] = [sample.view_paths for sample in samples]
+        if any(sample.obstacle_boxes is not None for sample in samples):
+            if not all(sample.obstacle_boxes is not None for sample in samples):
+                raise ValueError("Cannot mix annotated and unannotated collision samples")
+            boxes = [cast(torch.Tensor, sample.obstacle_boxes) for sample in samples]
+            masks = [cast(torch.Tensor, sample.obstacle_mask) for sample in samples]
+            maximum = max(value.shape[0] for value in boxes)
+            padded_boxes, padded_masks = [], []
+            for value, valid in zip(boxes, masks, strict=True):
+                padding = maximum - value.shape[0]
+                padded_boxes.append(torch.nn.functional.pad(value, (0, 0, 0, 0, 0, padding)))
+                padded_masks.append(torch.nn.functional.pad(valid, (0, 0, 0, padding)))
+            result["obstacle_boxes"] = torch.stack(padded_boxes)
+            result["obstacle_mask"] = torch.stack(padded_masks)
+            result["obstacle_observation_mask"] = torch.stack([
+                cast(torch.Tensor, sample.obstacle_observation_mask) for sample in samples])
         if "token_type_ids" in tokenized:
             result["token_type_ids"] = tokenized["token_type_ids"]
         return result
@@ -310,6 +379,9 @@ def build_dataset(
         augmentation=augmentation,
         expected_waypoints=data_config.num_waypoints,
         use_trajectory_oracle_commands=data_config.use_trajectory_oracle_commands,
+        cameras=data_config.cameras,
+        collision_supervision=data_config.collision_supervision,
+        max_camera_time_skew_seconds=data_config.max_camera_time_skew_seconds,
     )
 
 
@@ -319,12 +391,16 @@ def build_dataloader(
     data_config: DataConfig,
     training: bool,
     distributed: bool = False,
+    seed: int = 42,
 ) -> DataLoader[dict[str, Any]]:
     sampler: Sampler[int] | None = None
     if training and data_config.balance_observed_maneuvers:
-        if distributed:
-            raise ValueError("Observed maneuver balancing currently requires single-process training")
-        sampler = ManeuverBalancedSampler(dataset.records, data_config.batch_size)
+        sampler = ManeuverBalancedSampler(
+            dataset.records, data_config.batch_size,
+            rank=torch.distributed.get_rank() if distributed else 0,
+            world_size=torch.distributed.get_world_size() if distributed else 1,
+            seed=seed,
+        )
     elif distributed:
         if training:
             sampler = torch.utils.data.distributed.DistributedSampler(
@@ -363,5 +439,6 @@ def build_dataloaders(
             data_config=config.data,
             training=split == "train",
             distributed=distributed,
+            seed=config.project.seed,
         )
     return result

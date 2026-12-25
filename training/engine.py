@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,6 +13,7 @@ import torch
 from torch import nn
 from tqdm import tqdm
 
+from evaluation.collision import add_selection_score, planning_diagnostics
 from evaluation.metrics import TrajectoryMetricAccumulator, compute_batch_metrics
 from models.checkpoint import load_checkpoint, save_checkpoint
 from models.losses import CompositeTrajectoryLoss
@@ -20,7 +21,7 @@ from training.callbacks import CheckpointRetention, EarlyStopping, HistoryWriter
 from training.distributed import DistributedContext, unwrap_model
 from training.optimizer import current_learning_rates
 from training.seed import capture_rng_state, restore_rng_state
-from utils.config import ExperimentConfig, save_config
+from utils.config import ExperimentConfig, LossConfig, save_config
 from utils.device import autocast_context, move_to_device
 from utils.logging import MetricLogger, get_logger
 
@@ -89,7 +90,15 @@ class Trainer:
             # Model and optimizer loading copy/migrate their tensors to the parameter devices.
             map_location="cpu",
         )
+        saved_training = payload.get("config", {}).get("training", {})
+        saved_loss = {**asdict(LossConfig()), **saved_training.get("loss", {})}
+        if (saved_loss != asdict(self.config.training.loss)
+                or saved_training.get("selection_metric", "ade") != self.config.training.selection_metric
+                or saved_training.get("selection_collision_weight", 20.0) != self.config.training.selection_collision_weight):
+            raise ValueError("Resume requires the saved loss and selection objective; use --init-checkpoint for a new objective")
         self.state.epoch = int(payload.get("epoch", -1)) + 1
+        if self.state.epoch >= self.config.training.epochs:
+            raise ValueError("This checkpoint has completed the configured epoch budget; start a new fine-tuning run")
         self.state.global_step = int(payload.get("global_step", 0))
         self.state.optimizer_steps = self.state.global_step
         extra = payload.get("extra", {})
@@ -99,7 +108,7 @@ class Trainer:
         )
         checkpoint_metrics = payload.get("metrics", {})
         fallback_value = (
-            checkpoint_metrics.get("val_ade") if isinstance(checkpoint_metrics, dict) else None
+            checkpoint_metrics.get(f"val_{self.config.training.selection_metric}") if isinstance(checkpoint_metrics, dict) else None
         )
         fallback_best = float(fallback_value) if isinstance(fallback_value, (int, float)) else math.inf
         self.state.best_metric = float(trainer_state.get("best_metric", fallback_best))
@@ -123,6 +132,7 @@ class Trainer:
             attention_mask=batch["attention_mask"],
             ego_pose=batch["ego_pose"],
             ego_state=batch["ego_state"],
+            camera_geometry=batch.get("camera_geometry"),
         )
         loss = self.loss_function(
             output,
@@ -130,6 +140,9 @@ class Trainer:
             target_yaw=batch["trajectory_yaw"],
             target_mask=batch["trajectory_mask"],
             target_speed=batch["trajectory_speed"],
+            obstacle_boxes=batch.get("obstacle_boxes"),
+            obstacle_mask=batch.get("obstacle_mask"),
+            obstacle_observation_mask=batch.get("obstacle_observation_mask"),
         )
         return output, loss
 
@@ -235,9 +248,10 @@ class Trainer:
                     command_types=batch["command_types"],
                 )
             )
+            trajectory_metrics.update_values(planning_diagnostics(output, moved, self.config))
         trajectory_metrics.synchronize(self.device)
         losses.synchronize(self.device)
-        return {**losses.averages(), **trajectory_metrics.compute()}
+        return add_selection_score({**losses.averages(), **trajectory_metrics.compute()}, self.config)
 
     def _save(self, filename: str, epoch: int, metrics: dict[str, float]) -> None:
         local_rng_state = capture_rng_state()
@@ -303,10 +317,11 @@ class Trainer:
                 prefixed = {f"val_{key}": value for key, value in val_metrics.items()}
                 improved = False
                 should_stop = False
-                if "ade" in val_metrics:
-                    improved, should_stop = self.early_stopping.update(val_metrics["ade"])
+                selection = self.config.training.selection_metric
+                if selection in val_metrics:
+                    improved, should_stop = self.early_stopping.update(val_metrics[selection])
                     if improved:
-                        self.state.best_metric = val_metrics["ade"]
+                        self.state.best_metric = val_metrics[selection]
                 if (epoch + 1) % self.config.training.save_every == 0:
                     self._save(f"epoch-{epoch + 1:04d}.pt", epoch, prefixed)
                     if self.distributed.is_main:

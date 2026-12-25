@@ -15,6 +15,8 @@ from utils.config import ExperimentConfig
 CHECKPOINT_VERSION = 2
 
 _CONFIG_COMPATIBILITY_FIELDS = (
+    "data.camera",
+    "data.cameras",
     "data.image_size",
     "data.num_waypoints",
     "data.waypoint_interval",
@@ -69,7 +71,9 @@ def _nested_value(mapping: dict[str, Any], path: str) -> Any:
     return value
 
 
-def _validate_config_compatibility(payload: dict[str, Any], model: nn.Module) -> None:
+def _validate_config_compatibility(
+    payload: dict[str, Any], model: nn.Module, *, allow_camera_upgrade: bool = False,
+) -> None:
     module = _unwrap_model(model)
     current_config = getattr(module, "experiment_config", None)
     stored_config = payload.get("config")
@@ -81,6 +85,10 @@ def _validate_config_compatibility(payload: dict[str, Any], model: nn.Module) ->
     mismatches = []
     for path in _CONFIG_COMPATIBILITY_FIELDS:
         saved_value = _nested_value(stored_config, path)
+        if path == "data.cameras":
+            saved_value = saved_value or []
+            if allow_camera_upgrade and not saved_value:
+                continue
         if path == "model.action_head.delta_parameterization" and saved_value is None:
             saved_value = "forward_only"
         current_value = _nested_value(current, path)
@@ -145,6 +153,7 @@ def load_checkpoint(
     map_location: str | torch.device = "cpu",
     strict: bool = True,
     validate_config: bool = True,
+    allow_camera_upgrade: bool = False,
 ) -> dict[str, Any]:
     source = Path(path)
     if not source.is_file():
@@ -160,10 +169,19 @@ def load_checkpoint(
         raise RuntimeError(
             f"Checkpoint version {version} is newer than supported version {CHECKPOINT_VERSION}"
         )
-    if validate_config:
-        _validate_config_compatibility(payload, model)
     module = _unwrap_model(model)
-    incompatible = module.load_state_dict(payload["model"], strict=strict)
+    upgrading = bool(allow_camera_upgrade and getattr(module, "camera_names", ())
+                     and not _nested_value(payload.get("config", {}), "data.cameras"))
+    if upgrading and any(value is not None for value in (optimizer, scheduler, scaler)):
+        raise ValueError("A camera upgrade is weight initialization only, not optimizer resume")
+    if validate_config:
+        _validate_config_compatibility(payload, model, allow_camera_upgrade=upgrading)
+    incompatible = module.load_state_dict(payload["model"], strict=False if upgrading else strict)
+    if upgrading:
+        expected = {name for name in module.state_dict()
+                    if name.startswith(("camera_embedding.", "camera_geometry_projection."))}
+        if set(incompatible.missing_keys) != expected or incompatible.unexpected_keys:
+            raise RuntimeError(f"Unexpected checkpoint differences during camera upgrade: {incompatible}")
     if optimizer is not None and "optimizer" in payload:
         optimizer.load_state_dict(payload["optimizer"])
     if scheduler is not None and "scheduler" in payload:
