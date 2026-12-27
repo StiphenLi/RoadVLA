@@ -12,9 +12,9 @@ SigLIP and Qwen2.5 produce a reference path trained with collision supervision o
 
 ![Six synchronized CARLA views with the planned trajectory for a right turn](examples/carla/overview.png)
 
-The vehicle starts at **5.92 m/s**. With the command `turn_right`, the six-second plan ends **37.20 m forward and 10.34 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
+The vehicle starts at **5.92 m/s**. With the command `turn_right`, the six-second plan ends **37.19 m forward and 10.32 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
 
-Changing the constraints changes the plan for the same six images. A speed limit of 4 m/s places the endpoint 22.56 m forward. With a [synthetic stationary obstacle](examples/carla/tracks.json) 14 m ahead instead, the planner selects braking and stops 8.76 m forward. The obstacle is an explicit input added for this example. The cameras did not detect it.
+Changing the constraints changes the plan for the same six images. A speed limit of 4 m/s places the endpoint 22.55 m forward. With a [synthetic stationary obstacle](examples/carla/tracks.json) 14 m ahead instead, the planner selects braking and stops 8.76 m forward. The obstacle is an explicit input added for this example. The cameras did not detect it.
 
 The front view shows a red light. The unconstrained turn plan continues through the approach. With a **user-supplied stop line at 16 m**, the plan travels **12.76 m** along the curve and holds position for the final two seconds. The remaining distance accounts for the vehicle footprint and a 1 m margin. The line is hypothetical. RoadVLA does not detect traffic signals or measure the line from the images. No controller executed these paths.
 
@@ -24,18 +24,18 @@ The front view shows a red light. The unconstrained turn plan continues through 
 
 ## Results on nuScenes trainval
 
-The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
+The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. The planner aligns the first segments with measured motion while preserving the selected speed profile. We selected the planning rules on validation before scoring the internal test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 1.747 m | 4.193 m | 402 / 4,599 **(8.74%)** |
-| Internal test | 127 | 4,576 | 1.792 m | 4.204 m | 433 / 4,576 **(9.46%)** |
+| Validation | 128 | 4,599 | 1.734 m | 4.189 m | 371 / 4,599 **(8.07%)** |
+| Internal test | 127 | 4,576 | 1.780 m | 4.201 m | 419 / 4,576 **(9.16%)** |
 
 ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. Mean planned travel is 28.77 m, compared with 28.49 m recorded.
 
-Lane guidance applied to **1,649 of 4,576** internal test plans. The test includes 650 turns. Of these, 37 of 302 left turns (12.25%) and 34 of 348 right turns (9.77%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
+Lane guidance applied to **1,649 of 4,576** internal test plans. The test includes 650 turns. Of these, 37 of 302 left turns (12.25%) and 30 of 348 right turns (8.62%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
-These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
+These are open-loop measurements on a scene-disjoint split of trainval. The internal test set has been used for repeated development comparisons. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
 [Evaluation protocol and results by maneuver](docs/EVALUATION.md) · [Aggregate results as JSON](results/metrics.json)
 

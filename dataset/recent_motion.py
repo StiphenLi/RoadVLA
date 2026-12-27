@@ -62,6 +62,13 @@ def _measure(start, links, poses):
     speed = math.dist(now[1:3], previous[1:3]) / dt
     turn = math.remainder(now[3] - previous[3], 2 * math.pi)
     result = {"speed_mps": speed, "yaw_rate_rps": turn / dt}
+    if len(history) >= 5:
+        # Compare the last four intervals of travel to the midpoint body heading.
+        # This removes the rotation of the vehicle during the measurement window.
+        past = history[4]
+        course = math.atan2(now[2] - past[2], now[1] - past[1])
+        half_turn = math.remainder(now[3] - past[3], 2 * math.pi) / 2
+        result["course_offset_rad"] = math.remainder(course - now[3] + half_turn, 2 * math.pi)
     if len(history) == 9:
         earlier = history[8]
         span = (previous[0] - earlier[0]) * 1e-6

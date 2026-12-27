@@ -16,17 +16,17 @@
     "scenes": 128,
     "active": 4489,
     "planner": {
-      "ade": 1.7466506691375248,
-      "fde": 4.192610866468687,
-      "travel": 28.754371739778353,
-      "miss": 0.6038269188954121,
-      "lateral": 0.3662378070910108,
-      "longitudinal": 1.5958731329077354,
-      "contacts": 402,
-      "instants": 8014.0,
-      "step_rate": 0.030401806403111034,
-      "rate": 0.08741030658838878,
-      "score": 3.4948568009053003
+      "ade": 1.734240337362075,
+      "fde": 4.188873435107515,
+      "travel": 28.75437178902768,
+      "miss": 0.6029571646010002,
+      "lateral": 0.34860156422136923,
+      "longitudinal": 1.5947386521370068,
+      "contacts": 371,
+      "instants": 7461.0,
+      "step_rate": 0.028209129784472247,
+      "rate": 0.0806697108066971,
+      "score": 3.3476345534960172
     },
     "ref": {
       "ade": 0.0,
@@ -46,18 +46,18 @@
       "follow_lane": {
         "records": 867,
         "map_guided": 850,
-        "contacts": 98,
-        "rate": 0.11303344867358708,
-        "ade": 2.252594010382375,
-        "fde": 5.42860461436341
+        "contacts": 77,
+        "rate": 0.08881199538638986,
+        "ade": 2.221279492118367,
+        "fde": 5.42852269164625
       },
       "go_straight": {
         "records": 2519,
         "map_guided": 0,
-        "contacts": 200,
-        "rate": 0.0793965859468043,
-        "ade": 1.968179478237214,
-        "fde": 4.754634230284138
+        "contacts": 192,
+        "rate": 0.07622072250893211,
+        "ade": 1.9665184238087792,
+        "fde": 4.749574541583074
       },
       "stop": {
         "records": 660,
@@ -70,18 +70,18 @@
       "turn_left": {
         "records": 255,
         "map_guided": 252,
-        "contacts": 16,
-        "rate": 0.06274509803921569,
-        "ade": 2.1593642172860164,
-        "fde": 5.038593961882825
+        "contacts": 14,
+        "rate": 0.054901960784313725,
+        "ade": 2.0979745288689933,
+        "fde": 5.013075817938821
       },
       "turn_right": {
         "records": 298,
         "map_guided": 297,
         "contacts": 27,
         "rate": 0.09060402684563758,
-        "ade": 1.8531652216943317,
-        "fde": 4.239127797668412
+        "ade": 1.8193166920002675,
+        "fde": 4.246292437633012
       }
     },
     "command_source": {
@@ -95,24 +95,49 @@
       2955,
       131,
       17
-    ]
+    ],
+    "heading_alignment": {
+      "plans": 3829,
+      "moving_plans_over_1_mps": 3557,
+      "mean_first_segment_direction_error_degrees": 0.29990690496051825,
+      "max_interval_length_change_m": 4.76837158203125e-06,
+      "paired_effect": {
+        "control": "same planner without heading alignment",
+        "contacts_removed": 35,
+        "contacts_introduced": 4,
+        "scene_bootstrap_draws": 10000,
+        "seed": 42,
+        "contact_rate_difference_ci95": [
+          -0.011326508385972555,
+          -0.0028199566160520607
+        ],
+        "ade_difference_m_ci95": [
+          -0.017436886059842824,
+          -0.008026817771391264
+        ],
+        "fde_difference_m_ci95": [
+          -0.008650550171620338,
+          0.0009794275457975531
+        ]
+      }
+    }
   },
   "test": {
     "records": 4576,
     "scenes": 127,
     "active": 4464,
     "planner": {
-      "ade": 1.7917971156564148,
-      "fde": 4.204435597135548,
-      "travel": 28.77395215835805,
-      "miss": 0.5976835664335665,
-      "lateral": 0.38660353544385395,
-      "longitudinal": 1.645325483988592,
-      "contacts": 433,
-      "instants": 8478.0,
-      "step_rate": 0.03270563243574607,
-      "rate": 0.09462412587412587,
-      "score": 3.6842796331389325
+      "ade": 1.7797626123896066,
+      "fde": 4.2008204425259565,
+      "travel": 28.77395224032746,
+      "miss": 0.597465034965035,
+      "lateral": 0.37010677089252675,
+      "longitudinal": 1.6440019267219,
+      "contacts": 419,
+      "instants": 8296.0,
+      "step_rate": 0.032015293734043736,
+      "rate": 0.09156468531468531,
+      "score": 3.611056318683313
     },
     "ref": {
       "ade": 0.0,
@@ -132,18 +157,18 @@
       "follow_lane": {
         "records": 1073,
         "map_guided": 1029,
-        "contacts": 141,
-        "rate": 0.13140726933830382,
-        "ade": 2.450545927789149,
-        "fde": 5.842422497364148
+        "contacts": 135,
+        "rate": 0.12581547064305684,
+        "ade": 2.429658023808898,
+        "fde": 5.840750435462702
       },
       "go_straight": {
         "records": 2239,
         "map_guided": 0,
-        "contacts": 127,
-        "rate": 0.056721750781598926,
-        "ade": 1.8572927490276063,
-        "fde": 4.377172379774033
+        "contacts": 123,
+        "rate": 0.05493523894595802,
+        "ade": 1.854853340306882,
+        "fde": 4.371031865008365
       },
       "stop": {
         "records": 614,
@@ -158,16 +183,16 @@
         "map_guided": 282,
         "contacts": 37,
         "rate": 0.12251655629139073,
-        "ade": 2.1715986490841734,
-        "fde": 5.00821440232708
+        "ade": 2.138273230056889,
+        "fde": 5.013098313368314
       },
       "turn_right": {
         "records": 348,
         "map_guided": 338,
-        "contacts": 34,
-        "rate": 0.09770114942528736,
-        "ade": 2.120842576198194,
-        "fde": 4.665843846040896
+        "contacts": 30,
+        "rate": 0.08620689655172414,
+        "ade": 2.071615411525314,
+        "fde": 4.658731335559967
       }
     },
     "command_source": {
@@ -181,7 +206,32 @@
       2984,
       205,
       22
-    ]
+    ],
+    "heading_alignment": {
+      "plans": 3850,
+      "moving_plans_over_1_mps": 3604,
+      "mean_first_segment_direction_error_degrees": 0.40526813757659014,
+      "max_interval_length_change_m": 4.291534423828125e-06,
+      "paired_effect": {
+        "control": "same planner without heading alignment",
+        "contacts_removed": 24,
+        "contacts_introduced": 10,
+        "scene_bootstrap_draws": 10000,
+        "seed": 42,
+        "contact_rate_difference_ci95": [
+          -0.005681818181818182,
+          -0.0008745080891998251
+        ],
+        "ade_difference_m_ci95": [
+          -0.016735503217737185,
+          -0.007743808813345186
+        ],
+        "fde_difference_m_ci95": [
+          -0.008483548500637855,
+          0.0012464261699240279
+        ]
+      }
+    }
   },
   "manifest_fingerprint": "a0221c5ae60c915aee0a76fbba26bd67a5b11ac7ee0fcb688302d74b51b65633",
   "motion_prior": {
@@ -208,7 +258,8 @@
     "source": "CAM_FRONT ego poses up to the current frame",
     "velocity_intervals": 2,
     "previous_speed_intervals": 6,
-    "max_gap_seconds_exclusive": 0.16
+    "max_gap_seconds_exclusive": 0.16,
+    "course_intervals": 4
   },
   "stop": {
     "stationary_threshold_mps": 0.15,
@@ -231,5 +282,19 @@
     "max_braking_mps2": 5,
     "traffic_tracks_supplied": false,
     "speed_limit_mps": null
+  },
+  "heading_alignment": {
+    "time_scale_seconds": {
+      "go_straight": 1.2,
+      "follow_lane": 0.8,
+      "turn_left": 0.4,
+      "turn_right": 0.4
+    },
+    "yaw_rate_bound_rps": 0.6,
+    "course_offset_bound_rad": 0.08,
+    "course_confidence_speed_range_mps": [
+      1,
+      3
+    ]
   }
 }

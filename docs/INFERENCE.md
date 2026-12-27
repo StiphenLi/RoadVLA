@@ -12,7 +12,7 @@ The example was generated in CARLA 0.9.15, Town01, ClearNoon, spawn index 1, wit
 
 ![Calibrated synthetic input and planned waypoints](../examples/carla/overview.png)
 
-The starting speed is 5.92 m/s. The plan reaches 13.20 m forward and 0.63 m right at 2 s, then 37.20 m forward and 10.34 m right at 6 s. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
+The starting speed is 5.92 m/s. The plan reaches 13.20 m forward and 0.56 m right at 2 s, then 37.19 m forward and 10.32 m right at 6 s. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
 
 ## Plan under constraints
 
@@ -28,10 +28,10 @@ python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views ex
 
 | Constraint | Forward at 6 s | Right at 6 s | Last interval speed |
 |---|---:|---:|---:|
-| None | 37.20 m | 10.34 m | 6.24 m/s |
-| Stop line at 16 m | 12.74 m | 0.58 m | 0.00 m/s |
-| 4 m/s limit | 22.56 m | 6.37 m | 4.00 m/s |
-| Synthetic obstacle at 14 m | 8.76 m | 0.28 m | 0.00 m/s |
+| None | 37.19 m | 10.32 m | 6.24 m/s |
+| Stop line at 16 m | 12.74 m | 0.52 m | 0.00 m/s |
+| 4 m/s limit | 22.55 m | 6.35 m | 4.00 m/s |
+| Synthetic obstacle at 14 m | 8.76 m | 0.22 m | 0.00 m/s |
 
 All three options require `ego_state.has_history=true`. A speed limit caps the desired interval speeds before the braking bound is applied. When starting far above the limit, early steps may still exceed it. Use `stop` on its own for an explicit stop.
 
@@ -41,7 +41,7 @@ Pass `--stop-line-m` when a driver, rule engine or route planner requires a stop
 
 ![Planned travel and interval speed on the same right turn](../examples/carla/stop-line.png)
 
-In the [example output](../examples/carla/stop-line.json), the 16 m line leaves 12.76 m of allowed travel. The vehicle follows the curve and reaches 12.74 m forward and 0.58 m right. At 4 s the position stops changing. The speeds from 4.5 through 6 s are zero because they describe the preceding half-second intervals.
+In the [example output](../examples/carla/stop-line.json), the 16 m line leaves 12.76 m of allowed travel. The vehicle follows the curve and reaches 12.74 m forward and 0.52 m right. At 4 s the position stops changing. The speeds from 4.5 through 6 s are zero because they describe the preceding half-second intervals.
 
 Keep the turn command to follow the curved approach. The separate `stop` command uses a straight path. You can combine a line with a speed limit and actor tracks.
 
@@ -76,7 +76,7 @@ Use [views.json](../examples/carla/views.json) as a complete template. The keys 
 | `ego_pose` | Global x, y in meters and counter-clockwise heading in radians |
 | `ego_state` | Current speed in m/s, acceleration in m/s² and yaw rate in rad/s |
 | `ego_state.has_history` | Boolean indicating a valid speed history. Omitted or false disables learned motion fusion and measured-speed correction. |
-| `recent_motion` | Optional top-level object containing `speed_mps`, `yaw_rate_rps` and optionally `acceleration_mps2`, measured at the reference time from past poses |
+| `recent_motion` | Optional top-level object containing `speed_mps`, `yaw_rate_rps` and optionally `acceleration_mps2` and `course_offset_rad`, measured at the reference time from past poses |
 | `image_path` | Absolute path or path relative to the JSON file |
 | `width`, `height`, `intrinsic` | Original resolution and 3 × 3 calibration matrix in pixels |
 | `timestamp_us` | Capture time on the same clock as the reference |
@@ -91,6 +91,8 @@ The [output JSON](../examples/carla/plan.json) contains timestamped positions, y
 Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the planner combines a visual proposal with a learned motion prior. The reference path for non-stop commands uses 35% visual and 65% motion. The final plan uses the [selected speed profile](ARCHITECTURE.md#speed-profile-selection).
 
 When available, `recent_motion` refines the planner's speed and turn rate. The visual network still sees the original `ego_state`. The planner falls back to that state if recent measurements are missing. An explicit command-line override for speed, acceleration or yaw rate disables the entire optional estimate. Without history the estimate is ignored.
+
+After speed selection and any lane guidance, the planner [aligns the route](ARCHITECTURE.md#heading-alignment) with the measured direction of travel. The optional `course_offset_rad` is the direction of travel relative to the vehicle heading, positive to the left in [−π, π]. Use zero or omit it if unknown. The nuScenes exporter estimates it from four recent camera intervals. The planner ignores the offset at speeds up to 1 m/s and preserves every interval distance during alignment.
 
 For `stop`, a measured speed below 0.15 m/s with history keeps the vehicle at the origin. A moving vehicle brakes in a straight line and stays at its stopping point. Without history, the planner keeps only nondecreasing forward displacement from the visual path. A red light alone does not change the command. These rules do not enforce traffic laws.
 

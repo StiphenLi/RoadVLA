@@ -7,6 +7,7 @@ import torch
 
 from dataset.cameras import NUSCENES_CAMERAS
 from models.checkpoint import load_checkpoint
+from models.heading import align_heading
 from models.motion_prior import COMMANDS, _motion_state, refine_plan
 from models.progress import choose_progress
 from models.registry import build_model_and_tokenizer
@@ -49,7 +50,7 @@ def plan_trajectory(
     pose=None,
     locations=None,
 ):
-    """Select progress first, then use the chosen distances for lane guidance."""
+    """Select progress, guide the route and connect it to measured ego motion."""
     path = refine_plan(output, prior, state, commands, history, recent)
     if progress is not None:
         motion = _motion_state(state, history, recent)
@@ -62,6 +63,8 @@ def plan_trajectory(
         from models.lane_guidance import guide_plan
 
         path = guide_plan(path, pose, commands, locations, map_root)
+    if progress is not None:
+        path = align_heading(path, motion, commands, recent)
     return path
 
 

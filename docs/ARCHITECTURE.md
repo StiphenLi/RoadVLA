@@ -105,7 +105,18 @@ Let `s` be cumulative distance, `a` finite-difference acceleration and `Δa` the
 
 The selected step lengths are integrated along the reference directions before lane guidance. This search optimizes longitudinal progress along one route. It does not guarantee steering feasibility, obstacle clearance or traffic compliance.
 
-### Retiming a route
+## Heading alignment
+
+The [heading planner](../models/heading.py) operates after speed selection and any lane guidance. It leaves explicit stops and plans without speed history unchanged. The four most recent front camera intervals give a displacement direction. Subtracting the body heading at the midpoint of that window gives the signed course offset. The midpoint heading uses half the wrapped change between the first and last headings. A missing offset defaults to zero.
+
+1. Smooth each interior segment heading with weights ¼, ½, ¼ using the shortest signed angular differences. Keep the two endpoints of this smoothing step unchanged.
+2. At the midpoint of each half-second interval, estimate the direction from course offset plus measured yaw rate times elapsed time. Bound the rate to ±0.6 rad/s and the offset to ±0.08 rad. The offset has zero weight at or below 1 m/s and full weight at 3 m/s, with a linear ramp between.
+3. Rotate the smoothed heading toward that estimate by a fraction `exp(−0.5 × (t / τ)²)` of the wrapped angular difference. The time scale τ is 1.2 s for straight travel, 0.8 s for lane following and 0.4 s for turns. This lets a turning plan follow the curve sooner.
+4. Integrate the original segment lengths along the new directions. Recompute headings and retain the last moving heading below 0.10 m/s. Distances and interval speeds stay fixed, but the final position can move.
+
+The planner uses only the current observation and preceding poses. It applies stop lines and track checks to the resulting geometry. See [the paired evaluation](EVALUATION.md#effect-of-heading-alignment).
+
+## Retiming a route
 
 A [supplied stop line](INFERENCE.md#stop-at-a-supplied-line) constrains travel after lane guidance. The route starts at the ego origin. The travel budget equals the supplied distance minus 1 m and a conservative footprint radius `hypot(abs(center_offset) + length / 2, width / 2)`. This is a one-dimensional route constraint. There is no mapped stop bar or signal classifier.
 
