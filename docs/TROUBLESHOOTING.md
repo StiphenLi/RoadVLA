@@ -14,7 +14,7 @@
 - **GPU out of memory.** Reduce physical batch size, increase gradient accumulation if needed, and rerun `--check-models`. Six images increase visual work; do not assume the old single-camera batch size fits. A smaller image resolution is only valid if supported by the selected vision backbone.
 - **CUDA is requested but absent.** Use `--set project.device=cpu` for development checks, or install the correct CUDA build. Do not report a CPU smoke test as a full GPU validation.
 - **No improvement / stopped training.** The main profile stops after 30 epochs or 8 validation checks without improvement in planning score. Inspect ADE, FDE, collision rate, coverage and progress. Lower training loss alone is not a reason to continue indefinitely.
-- **Low collisions but little movement.** Inspect predicted versus target travel and FDE. Tune collision weight/margin on validation and retain imitation/progression terms. A planner that always stops is not a successful driving policy.
+- **Low collisions but little movement.** Inspect planned versus recorded travel and FDE. Tune collision weight/margin on validation and retain imitation/progression terms. A planner that always stops is not a successful driving policy.
 - **Collision rate missing.** Check annotation coverage. Missing supervision must not be interpreted as a collision-free result.
 - **Camera configuration mismatch.** Use the supplied `configs/surround.yaml` and the verified six-camera checkpoint. Keep the camera order and backbone identifiers unchanged.
 - **Changed settings on resume.** Use the run's saved `resolved_config.yaml` and matching `last.pt`. Resume restores optimizer/scheduler/RNG state at epoch boundaries; a new objective or camera set requires a new run.

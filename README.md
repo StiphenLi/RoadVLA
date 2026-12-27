@@ -1,33 +1,37 @@
 # RoadVLA
 
-**Six cameras · One navigation command · A six-second trajectory**
+**Six cameras · One navigation command · A six-second ego plan**
 
-RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navigation command and the vehicle's current motion. It combines a shared SigLIP vision encoder with Qwen2.5 and a trajectory decoder trained with collision supervision on **nuScenes v1.0-trainval**. With a localized pose and a nuScenes map, the planner also follows connected lane centerlines through turns.
+RoadVLA plans a trajectory for the vehicle carrying the cameras. Give it six calibrated RGB views, the current vehicle state and a navigation command. It returns 12 timed waypoints in the vehicle’s coordinate frame, with speed and heading at each step.
+
+SigLIP and Qwen2.5 produce a reference path trained with collision supervision on **nuScenes v1.0-trainval**. For moving maneuvers with a speed history, the planner compares five speed profiles, limits acceleration and braking, and weighs progress against changes in acceleration. You can impose a speed limit or supply current obstacle tracks to check braking alternatives. Localized nuScenes inputs also support lane guidance.
 
 [Install](#install) · [Run the example](#run-the-example) · [Prepare nuScenes](#prepare-nuscenes) · [Train](#train) · [Evaluate](#evaluate) · [Model card](docs/MODEL_CARD.md)
 
 ## A right turn in CARLA
 
-![Six synchronized CARLA views with the predicted trajectory for a right turn](examples/carla/overview.png)
+![Six synchronized CARLA views with the planned trajectory for a right turn](examples/carla/overview.png)
 
-This CARLA example uses the cameras and motion state without a nuScenes map. At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **36.00 m forward and 9.53 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
+The vehicle starts at **5.92 m/s**. With the command `turn_right`, the six-second plan ends **37.20 m forward and 10.34 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
 
-The front camera shows a red light. The prediction continues forward. This is a single open-loop prediction and illustrates a failure to stop. No controller executed this path. Use RoadVLA for research only.
+Changing the constraints changes the plan for the same six images. A speed limit of 4 m/s places the endpoint 22.56 m forward. With a [synthetic stationary obstacle](examples/carla/tracks.json) 14 m ahead instead, the planner selects braking and stops 8.76 m forward. The obstacle is an explicit input added for this example. The cameras did not detect it.
 
-[Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 predicted points](examples/carla/prediction.json)
+**Research limitation.** The front view shows a red light. The unconstrained turn plan continues through the approach. RoadVLA does not enforce traffic signals. No controller executed these paths.
+
+[Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 planned waypoints](examples/carla/plan.json)
 
 ## Results on nuScenes trainval
 
-The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the visual and motion branches. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
+The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. No external obstacle tracks or speed limits are supplied for these scores. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 1.792 m | 4.270 m | 423 / 4,599 **(9.20%)** |
-| Internal test | 127 | 4,576 | 1.886 m | 4.431 m | 443 / 4,576 **(9.68%)** |
+| Validation | 128 | 4,599 | 1.747 m | 4.193 m | 402 / 4,599 **(8.74%)** |
+| Internal test | 127 | 4,576 | 1.792 m | 4.204 m | 433 / 4,576 **(9.46%)** |
 
-ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. The planner predicts an average of 28.75 m of travel, compared with 28.49 m recorded.
+ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. Mean planned travel is 28.77 m, compared with 28.49 m recorded.
 
-Lane guidance applied to **1,648 of 4,576** internal test plans. The test includes 650 turns. Of these, 40 of 302 left turns (13.25%) and 37 of 348 right turns (10.63%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
+Lane guidance applied to **1,649 of 4,576** internal test plans. The test includes 650 turns. Of these, 37 of 302 left turns (12.25%) and 34 of 348 right turns (9.77%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
 These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
@@ -72,11 +76,18 @@ python -m pip check
 The included CARLA snapshot works without a simulator or a nuScenes download. The model automatically selects the available device. Use `--device cuda` to require CUDA.
 
 ```sh
-python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
-python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/plan.json
+python -m scripts.render_example --plan outputs/plan.json --output outputs/example.png
 ```
 
-Open `outputs/example.png` or inspect `outputs/example.json`. See [Inference](docs/INFERENCE.md) to supply localized observations with `--map-root data/nuscenes` or capture another CARLA frame.
+Open `outputs/example.png` or inspect `outputs/plan.json`. See [Inference](docs/INFERENCE.md) to supply localized observations with `--map-root data/nuscenes` or capture another CARLA frame.
+
+Try the same turn under two different constraints. The [planning guide](docs/INFERENCE.md) describes the units, observation format and failure behavior.
+
+```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --speed-limit-mps 4 --output outputs/limited.json
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/tracks.json --output outputs/braking.json
+```
 
 ## Prepare nuScenes
 
@@ -106,7 +117,7 @@ The following single-GPU recipe uses an effective batch of eight and a ten-epoch
 python -u train.py --config configs/surround.yaml --set data.batch_size=8 --set data.num_workers=2 --set training.gradient_accumulation_steps=1 --set training.epochs=10 --set training.early_stopping_patience=10
 ```
 
-After the ten epochs, fit the motion branch on the training split and package both parts in one inference file.
+After the ten epochs, fit the motion prior and progress cost on the training split. The script packages all components in one checkpoint.
 
 ```sh
 python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/last.pt --output outputs/surround/roadvla-surround.safetensors

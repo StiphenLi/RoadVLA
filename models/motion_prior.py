@@ -98,7 +98,7 @@ def _stop_path(visual, state, history):
 def combine_plan(
     visual: AdjustedPlan, prior: MotionPrior, ego_state: torch.Tensor, commands, has_history
 ) -> AdjustedPlan:
-    """Blend a command-conditioned motion forecast with the calibrated visual plan.
+    """Blend a command-conditioned motion prior with the calibrated visual plan.
 
     No target coordinates, maps, collision labels or future states are used here.
     Use the visual planner for first observations except for the forward-only

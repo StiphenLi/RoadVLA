@@ -123,6 +123,9 @@ def run(output, checkpoint, device, split):
                     command=raw["command_types"][j],
                     source=raw["command_sources"][j],
                     active=bool(plan.active[j]),
+                    profile_index=int(plan.profile_index[j])
+                    if plan.profile_index is not None
+                    else -1,
                     map_guided=bool(plan.map_active[j]),
                     history=history[j],
                     recent_motion=history[j] and recent[j] is not None,
@@ -159,6 +162,7 @@ def run(output, checkpoint, device, split):
         scenes=len(times),
         command_source=dict(collections.Counter(r["source"] for r in rows)),
         active=sum(r["active"] for r in rows),
+        profile_counts=[sum(r["profile_index"] == i for r in rows) for i in range(5)],
         recent_motion=sum(r["recent_motion"] for r in rows),
         map_guided=sum(r["map_guided"] for r in rows),
         seconds=time.perf_counter() - start,

@@ -1,7 +1,7 @@
 {
   "profile": "surround_collision",
   "checkpoint": "roadvla-surround.safetensors",
-  "sha256": "22de29dcc02735696bf981d0d22edf4be62b47a6132bb985aa50a7d33a6d4241",
+  "sha256": "f9e1e27a18730c6d9bea6d1da0fd4786d9a7ab256819ed6dd001eb1b85699532",
   "epoch": 10,
   "optimizer_steps": 26720,
   "dataset": "nuScenes v1.0-trainval",
@@ -16,17 +16,17 @@
     "scenes": 128,
     "active": 4489,
     "planner": {
-      "ade": 1.792132632922557,
-      "fde": 4.270280026051286,
-      "travel": 28.636423754969954,
-      "miss": 0.6123070232659273,
-      "lateral": 0.3624820957721117,
-      "longitudinal": 1.644966046648403,
-      "contacts": 423,
-      "instants": 8140.0,
-      "step_rate": 0.030836267812784448,
-      "rate": 0.09197651663405088,
-      "score": 3.6316629656035744
+      "ade": 1.7466506691375248,
+      "fde": 4.192610866468687,
+      "travel": 28.754371739778353,
+      "miss": 0.6038269188954121,
+      "lateral": 0.3662378070910108,
+      "longitudinal": 1.5958731329077354,
+      "contacts": 402,
+      "instants": 8014.0,
+      "step_rate": 0.030401806403111034,
+      "rate": 0.08741030658838878,
+      "score": 3.4948568009053003
     },
     "ref": {
       "ade": 0.0,
@@ -46,18 +46,18 @@
       "follow_lane": {
         "records": 867,
         "map_guided": 850,
-        "contacts": 99,
-        "rate": 0.11418685121107267,
-        "ade": 2.347159449530995,
-        "fde": 5.645261639232866
+        "contacts": 98,
+        "rate": 0.11303344867358708,
+        "ade": 2.252594010382375,
+        "fde": 5.42860461436341
       },
       "go_straight": {
         "records": 2519,
         "map_guided": 0,
-        "contacts": 218,
-        "rate": 0.08654227868201668,
-        "ade": 2.0118791223128385,
-        "fde": 4.818598714669052
+        "contacts": 200,
+        "rate": 0.0793965859468043,
+        "ade": 1.968179478237214,
+        "fde": 4.754634230284138
       },
       "stop": {
         "records": 660,
@@ -72,40 +72,47 @@
         "map_guided": 252,
         "contacts": 16,
         "rate": 0.06274509803921569,
-        "ade": 2.149556335689975,
-        "fde": 4.992010754478328
+        "ade": 2.1593642172860164,
+        "fde": 5.038593961882825
       },
       "turn_right": {
         "records": 298,
         "map_guided": 297,
-        "contacts": 29,
-        "rate": 0.09731543624161074,
-        "ade": 1.9189535508419844,
-        "fde": 4.306614395256011
+        "contacts": 27,
+        "rate": 0.09060402684563758,
+        "ade": 1.8531652216943317,
+        "fde": 4.239127797668412
       }
     },
     "command_source": {
       "trajectory_oracle": 4599
     },
     "precision": "torch.bfloat16 (visual), torch.float32 (motion)",
-    "recent_motion": 4445
+    "recent_motion": 4445,
+    "profile_counts": [
+      128,
+      598,
+      2955,
+      131,
+      17
+    ]
   },
   "test": {
     "records": 4576,
     "scenes": 127,
     "active": 4464,
     "planner": {
-      "ade": 1.8857967960599953,
-      "fde": 4.430688662288352,
-      "travel": 28.748001882963948,
-      "miss": 0.6145104895104895,
-      "lateral": 0.3920631246694719,
-      "longitudinal": 1.7396156292010798,
-      "contacts": 443,
-      "instants": 8650.0,
-      "step_rate": 0.033321648364262005,
-      "rate": 0.09680944055944056,
-      "score": 3.8219856072488065
+      "ade": 1.7917971156564148,
+      "fde": 4.204435597135548,
+      "travel": 28.77395215835805,
+      "miss": 0.5976835664335665,
+      "lateral": 0.38660353544385395,
+      "longitudinal": 1.645325483988592,
+      "contacts": 433,
+      "instants": 8478.0,
+      "step_rate": 0.03270563243574607,
+      "rate": 0.09462412587412587,
+      "score": 3.6842796331389325
     },
     "ref": {
       "ade": 0.0,
@@ -120,23 +127,23 @@
       "rate": 0.026442307692307692,
       "score": 0.5288461538461539
     },
-    "map_guided": 1648,
+    "map_guided": 1649,
     "by_command": {
       "follow_lane": {
         "records": 1073,
-        "map_guided": 1028,
-        "contacts": 137,
-        "rate": 0.1276794035414725,
-        "ade": 2.52392307662675,
-        "fde": 5.967246297465677
+        "map_guided": 1029,
+        "contacts": 141,
+        "rate": 0.13140726933830382,
+        "ade": 2.450545927789149,
+        "fde": 5.842422497364148
       },
       "go_straight": {
         "records": 2239,
         "map_guided": 0,
-        "contacts": 135,
-        "rate": 0.06029477445288075,
-        "ade": 1.986954389588409,
-        "fde": 4.727675469158789
+        "contacts": 127,
+        "rate": 0.056721750781598926,
+        "ade": 1.8572927490276063,
+        "fde": 4.377172379774033
       },
       "stop": {
         "records": 614,
@@ -149,25 +156,32 @@
       "turn_left": {
         "records": 302,
         "map_guided": 282,
-        "contacts": 40,
-        "rate": 0.13245033112582782,
-        "ade": 2.2485950375530894,
-        "fde": 5.148433820005284
+        "contacts": 37,
+        "rate": 0.12251655629139073,
+        "ade": 2.1715986490841734,
+        "fde": 5.00821440232708
       },
       "turn_right": {
         "records": 348,
         "map_guided": 338,
-        "contacts": 37,
-        "rate": 0.10632183908045977,
-        "ade": 2.2295883643901213,
-        "fde": 4.879278924658723
+        "contacts": 34,
+        "rate": 0.09770114942528736,
+        "ade": 2.120842576198194,
+        "fde": 4.665843846040896
       }
     },
     "command_source": {
       "trajectory_oracle": 4576
     },
     "precision": "torch.bfloat16 (visual), torch.float32 (motion)",
-    "recent_motion": 4422
+    "recent_motion": 4422,
+    "profile_counts": [
+      123,
+      516,
+      2984,
+      205,
+      22
+    ]
   },
   "manifest_fingerprint": "a0221c5ae60c915aee0a76fbba26bd67a5b11ac7ee0fcb688302d74b51b65633",
   "motion_prior": {
@@ -200,5 +214,22 @@
     "stationary_threshold_mps": 0.15,
     "minimum_deceleration_mps2": 1.0,
     "missing_history": "nondecreasing forward visual displacement"
+  },
+  "progress_planning": {
+    "parameters": 46028,
+    "fit_records": 17552,
+    "epochs": 24,
+    "comfort_weight": 3.0,
+    "profile_weights": [
+      0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "max_acceleration_mps2": 3,
+    "max_braking_mps2": 5,
+    "traffic_tracks_supplied": false,
+    "speed_limit_mps": null
   }
 }

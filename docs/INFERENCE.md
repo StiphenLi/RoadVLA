@@ -1,18 +1,50 @@
-# Six-camera inference
+# Six-camera trajectory planning
 
 [Install the project](INSTALLATION.md) and cache the two pinned backbones. From the repository root, run the complete included example.
 
 ```sh
 python -m scripts.download_published_checkpoint --verify-only
-python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
-python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/plan.json
+python -m scripts.render_example --plan outputs/plan.json --output outputs/example.png
 ```
 
 The example was generated in CARLA 0.9.15, Town01, ClearNoon, spawn index 1, with six 800 × 450 RGB sensors. The saved frame is sufficient to reproduce inference. Exact floating-point values may vary by precision, GPU and software version.
 
-![Calibrated synthetic input and predicted waypoints](../examples/carla/overview.png)
+![Calibrated synthetic input and planned waypoints](../examples/carla/overview.png)
 
-The starting speed is 5.92 m/s. The predicted position at 2 s is 13.59 m forward and 0.64 m right. At 6 s it is 36.00 m forward and 9.53 m right. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
+The starting speed is 5.92 m/s. The plan reaches 13.20 m forward and 0.63 m right at 2 s, then 37.20 m forward and 10.34 m right at 6 s. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
+
+## Plan under constraints
+
+Supply an explicit command from a driver or route planner. The output has `task: ego_trajectory_planning`. The `planning` object records the planning mode and, where applicable, the index of the chosen speed profile. Each waypoint speed is the distance over the preceding half-second divided by 0.5. The output is a research plan in a fixed ego frame. It does not actuate the vehicle.
+
+For the same right turn, try a 4 m/s limit or a synthetic obstacle. Each command starts from the same saved observation.
+
+```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --speed-limit-mps 4 --output outputs/limited.json
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/tracks.json --output outputs/braking.json
+```
+
+| Constraint | Forward at 6 s | Right at 6 s | Last interval speed |
+|---|---:|---:|---:|
+| None | 37.20 m | 10.34 m | 6.24 m/s |
+| 4 m/s limit | 22.56 m | 6.37 m | 4.00 m/s |
+| Synthetic obstacle at 14 m | 8.76 m | 0.28 m | 0.00 m/s |
+
+Both options require `ego_state.has_history=true`. A speed limit caps the desired interval speeds before the braking bound is applied. When starting far above the limit, early steps may still exceed it. Use `stop` on its own for an explicit stop.
+
+### Optional current actor tracks
+
+The [example track](../examples/carla/tracks.json) is a synthetic test input. It is separate from the six images. Supply a JSON object whose integer `timestamp_us` matches `reference_timestamp_us` exactly and whose `actors` list contains between 1 and 256 observations. Each actor needs these fields in the current fixed ego frame.
+
+| Fields | Units and meaning |
+|---|---|
+| `x`, `y` | Box center in meters, forward and left |
+| `yaw` | Counter-clockwise radians from the forward axis |
+| `length`, `width` | Positive dimensions in meters |
+| `vx`, `vy` | Ground velocity in m/s expressed in the current ego axes, including ego motion compensation |
+
+The planner checks the nominal plan and five braking alternatives against constant-velocity boxes, starting with the least braking. `traffic_check.braking_profile_mps2` is zero if the nominal path passes and otherwise identifies the chosen braking envelope. If the current boxes overlap or all candidates fail, the command exits with an error before writing a new plan. Use a fresh output path and check the exit code. No track is inferred automatically. The benchmark supplies no tracks.
 
 ## Observation contract
 
@@ -32,11 +64,11 @@ Use [views.json](../examples/carla/views.json) as a complete template. The keys 
 
 Choose one command from `turn_left`, `turn_right`, `go_straight`, `follow_lane` or `stop`. Alternatively pass `--text "Turn right"` without `--command`. Use the same input and a different command to inspect sensitivity. Recorded targets only describe the demonstrated route.
 
-The [output JSON](../examples/carla/prediction.json) contains timestamped positions, yaw and speed. Coordinates remain fixed to the current ego pose. X points forward, Y points left and yaw increases counter-clockwise. The plot uses −Y horizontally. Corrected trajectories omit raw control and uncertainty estimates because the correction changes the underlying geometry.
+The [output JSON](../examples/carla/plan.json) contains timestamped positions, yaw and speed. Coordinates remain fixed to the current ego pose. X points forward, Y points left and yaw increases counter-clockwise. The plot uses −Y horizontally. Corrected trajectories omit raw control and uncertainty estimates because the correction changes the underlying geometry.
 
 ## Motion behavior
 
-Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the model combines the visual prediction with a motion forecast learned from training data. The weights are 35% visual and 65% motion for non-stop commands.
+Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the planner combines a visual proposal with a learned motion prior. The reference path for non-stop commands uses 35% visual and 65% motion. The final plan uses the [selected speed profile](ARCHITECTURE.md#speed-profile-selection).
 
 When available, `recent_motion` refines the planner's speed and turn rate. The visual network still sees the original `ego_state`. The planner falls back to that state if recent measurements are missing. An explicit command-line override for speed, acceleration or yaw rate disables the entire optional estimate. Without history the estimate is ignored.
 
@@ -53,11 +85,11 @@ python -m scripts.export_inference_sample --config configs/surround.yaml --split
 python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views outputs/views.json --command turn_left --map-root data/nuscenes --output outputs/turn.json
 ```
 
-For a moving stop example, export validation record 918 with `--with-motion` and request `--command stop`. With a recent speed of 1.28 m/s and a measured deceleration of 1.44 m/s², the planner predicts a stop 0.57 m ahead. This illustrates the braking rule on a recorded input. It does not verify obstacle clearance.
+For a moving stop example, export validation record 918 with `--with-motion` and request `--command stop`. With a recent speed of 1.28 m/s and a measured deceleration of 1.44 m/s², the planner places the stop 0.57 m ahead. This illustrates the braking rule on a recorded input. It does not verify obstacle clearance.
 
 The `--map-root` argument points to the directory containing `maps/expansion/`. The exported JSON must include `map_location` and the current `ego_pose` in the same coordinate frame. The supported regions are `boston-seaport`, `singapore-hollandvillage`, `singapore-onenorth` and `singapore-queenstown`. Keep local sample exports private.
 
-The result includes `lane_guidance_active`. It is true when a valid lane route guided this prediction. It is false without a match, for straight and stop commands, or when the map option is omitted. The route is inferred from road connectivity, current pose, command and predicted travel. No future annotations are read by the map matcher. See [the geometry details](ARCHITECTURE.md#static-lane-guidance).
+The result includes `lane_guidance_active`. It is true when a valid lane route guided this plan. It is false without a match, for straight and stop commands, or when the map option is omitted. The route is inferred from road connectivity, current pose, command and planned travel. No future annotations are read by the map matcher. See [the geometry details](ARCHITECTURE.md#static-lane-guidance).
 
 Omit `--map-root` for CARLA or any observation outside the four supported map frames. The CARLA example illustrates inference without localization on a nuScenes map. The reported benchmark numbers apply to the localized nuScenes setup.
 
@@ -70,6 +102,6 @@ python -m pip install carla==0.9.15 numpy Pillow
 python -m scripts.carla_demo --server $env:CARLA_SERVER --spawn 1 --port 29340 --output outputs/carla
 ```
 
-The helper starts a dedicated off-screen server on three unused ports, loads Town01, gives the vehicle initial velocity, captures one synchronized observation and closes its own server. It does not attach to a running CARLA session or apply model predictions to the vehicle. See [synchronous mode](https://carla.readthedocs.io/en/0.9.15/adv_synchrony_timestep/) and [camera coordinates](https://carla.readthedocs.io/en/0.9.15/tuto_G_bounding_boxes/).
+The helper starts a dedicated off-screen server on three unused ports, loads Town01, gives the vehicle initial velocity, captures one synchronized observation and closes its own server. It does not attach to a running CARLA session or apply planned trajectories to the vehicle. See [synchronous mode](https://carla.readthedocs.io/en/0.9.15/adv_synchrony_timestep/) and [camera coordinates](https://carla.readthedocs.io/en/0.9.15/tuto_G_bounding_boxes/).
 
-Back in the RoadVLA Python 3.11 environment, rerun inference with `--views outputs/carla/views.json`. To render the new result, give the same `--views` argument to `scripts.render_example` along with the new prediction file.
+Back in the RoadVLA Python 3.11 environment, rerun inference with `--views outputs/carla/views.json`. To render the new result, give the same `--views` argument to `scripts.render_example` along with the new plan file.

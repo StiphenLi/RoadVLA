@@ -29,7 +29,7 @@ def wrap(a):
 
 
 def arc_blend(path, guide, weight):
-    """Change directions but preserve the predicted distance in each interval."""
+    """Change directions but preserve the planned distance in each interval."""
     delta = offsets(path)
     direction = (1 - weight) * delta + weight * offsets(guide)
     original = lengths(delta)
@@ -195,5 +195,10 @@ def guide_plan(
     previous = torch.where(moving, steps, 0).cummax(dim=1).values
     yaw = torch.cat([torch.zeros_like(angles[:, :1]), angles], 1).gather(1, previous)
     return AdjustedPlan(
-        points, plan.speed, torch.where(active[:, None], yaw, plan.yaw), plan.active, active
+        points,
+        plan.speed,
+        torch.where(active[:, None], yaw, plan.yaw),
+        plan.active,
+        active,
+        plan.profile_index,
     )

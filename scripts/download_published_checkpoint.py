@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 
 NAME = "checkpoints/roadvla-surround.safetensors"
-SHA256 = "22de29dcc02735696bf981d0d22edf4be62b47a6132bb985aa50a7d33a6d4241"
-SIZE = 248931868
+SHA256 = "f9e1e27a18730c6d9bea6d1da0fd4786d9a7ab256819ed6dd001eb1b85699532"
+SIZE = 249123676
 
 
 def verify(path: Path) -> None:

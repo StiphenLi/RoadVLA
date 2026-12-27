@@ -71,7 +71,7 @@ def save_trajectory_visualization(
         color="#1f77b4",
         linewidth=2.2,
         markersize=4,
-        label="Prediction",
+        label="Planned path",
     )
     if target is not None:
         visible_target = target[mask]

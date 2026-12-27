@@ -17,6 +17,7 @@ class AdjustedPlan:
     yaw: torch.Tensor
     active: torch.Tensor
     map_active: torch.Tensor | None = None
+    profile_index: torch.Tensor | None = None
 
 
 @torch.inference_mode()

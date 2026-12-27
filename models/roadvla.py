@@ -51,7 +51,7 @@ class RoadVLA(nn.Module):
 
     The language model is used as an encoder: the final Qwen hidden states are fused with
     SigLIP patch tokens. This avoids autoregressively emitting numeric strings and preserves a
-    differentiable continuous action space. The action head predicts incremental ego motion,
+    differentiable continuous action space. The action head proposes incremental ego motion,
     integrates it to positions, and optionally estimates aleatoric uncertainty and controls.
     """
 
@@ -92,6 +92,7 @@ class RoadVLA(nn.Module):
             ego_pose = torch.zeros((batch_size, 3), device=pixel_values.device, dtype=torch.float32)
         if ego_state is None:
             ego_state = torch.zeros((batch_size, 3), device=pixel_values.device, dtype=pixel_values.dtype)
+        auxiliary = {}
         if self.camera_names:
             views = len(self.camera_names)
             if pixel_values.ndim != 5 or pixel_values.shape[1:3] != (views, 3):
@@ -102,6 +103,9 @@ class RoadVLA(nn.Module):
                 raise ValueError("camera_geometry must be finite")
             vision = self.vision_encoder(pixel_values.flatten(0, 1))
             tokens = vision.tokens.reshape(batch_size, views, -1, vision.tokens.shape[-1])
+            if not self.training and tokens.shape[2:] == (196, 768) and self.camera_names[0] == "CAM_FRONT":
+                from models.progress import front_features
+                auxiliary["front_context"] = front_features(tokens[:, 0])
             identifiers = torch.arange(views, device=pixel_values.device)
             geometry_dtype = next(self.camera_geometry_projection.parameters()).dtype
             geometry = self.camera_geometry_projection(camera_geometry.to(dtype=geometry_dtype))
@@ -133,6 +137,7 @@ class RoadVLA(nn.Module):
             scene_embedding=fusion.pooled,
             scene_tokens=fusion.latents,
             auxiliary={
+                **auxiliary,
                 "vision_pooled": vision.pooled,
                 "language_pooled": language.pooled,
                 "decoder_tokens": action.decoder_tokens,

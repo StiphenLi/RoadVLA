@@ -13,8 +13,8 @@ Read `metrics.json` for the summary and keep the per-example `paired.jsonl` loca
 
 | Split | ADE (m) ↓ | FDE (m) ↓ | Contacts ↓ | Contact rate ↓ | Score ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 1.792 | 4.270 | 423 / 4,599 | 9.20% | 3.632 |
-| Internal test | 1.886 | 4.431 | 443 / 4,576 | 9.68% | 3.822 |
+| Validation | 1.747 | 4.193 | 402 / 4,599 | 8.74% | 3.495 |
+| Internal test | 1.792 | 4.204 | 433 / 4,576 | 9.46% | 3.684 |
 
 The training split contains 595 scenes. Validation uses 128 other scenes and the internal test has 127. The release was chosen by validation ADE + 20 × contact rate, with the rate expressed as a fraction. Internal test data has been used in past development cycles. This evaluation is a development benchmark. All 30,551 examples receive commands inferred from the recorded maneuver (`trajectory_oracle`). Results measure conditional imitation on a project-specific split of nuScenes trainval.
 
@@ -24,29 +24,31 @@ The network receives six views, a command, pose, speed, acceleration and yaw rat
 
 With a valid history, measured speed of at least 0.10 m/s and an initial displacement of at least 0.05 m, the visual branch nudges step lengths toward the measured half-second displacement. For step index k starting at zero, the correction weight is `0.5 × exp(−0.5 k)`. Steps below 0.05 m preserve their length.
 
-For non-stop commands with history, a motion network fitted on the training split contributes 65% of the planned positions and the visual branch contributes 35%. Without history, the planner uses the visual path alone. An explicit stop uses a forward braking path with history or a nondecreasing forward projection of the visual prediction without history. Headings are held below 0.10 m/s. See [inference](INFERENCE.md) and [the training recipe](TRAINING.md).
+For non-stop commands with history, a motion network fitted on the training split contributes 65% of the planned positions and the visual branch contributes 35%. These positions define a reference path. The planner selects a speed profile by minimizing progress and comfort costs under acceleration bounds. Without history, the planner uses the visual path alone. An explicit stop uses a forward braking path with history or a nondecreasing forward projection of the visual proposal without history. Headings are held below 0.10 m/s. See [inference](INFERENCE.md) and [the training recipe](TRAINING.md).
+
+The [progress planner](ARCHITECTURE.md#speed-profile-selection) selected a profile for 3,829 validation and 3,850 test examples. The rest used the explicit stop rule or lacked speed history. The benchmark supplies **no external tracks, speed limits or future obstacle boxes** to the planner. Obstacle annotations enter the scoring function only. The recorded maneuver supplies the command during benchmarking. A user or route planner supplies it during normal use.
 
 ### Static map inputs
 
-The release benchmark uses current localization, the current region and static lane geometry after motion fusion. Lane guidance ran on 1,399 of 4,599 validation records and 1,648 of 4,576 internal test records. Every other prediction passes through unchanged, including all straight and stop commands. A map match steers the predicted displacements toward a connected route while preserving their lengths. The largest absolute change in one half-second travel distance over all test examples was below 0.00001 m, attributable to floating-point rounding.
+The release benchmark uses current localization, the current region and static lane geometry after speed profile selection. Lane guidance ran on 1,399 of 4,599 validation records and 1,649 of 4,576 internal test records. Every other plan passes through unchanged, including all straight and stop commands. A map match steers the planned displacements toward a connected route while preserving their lengths. The largest absolute change in one half-second travel distance over all test examples was below 0.00001 m, attributable to floating-point rounding.
 
-The measured run reused cached six-camera network outputs for all observations. The visual model and its inputs were unchanged. We recomputed the motion and map steps with fixed validation-selected settings. A direct forward pass on eight validation records reproduced the cached evaluation exactly. The public benchmark recomputes all model predictions directly from the six images. No raw observations or prediction caches are distributed.
+The measured run reused cached six-camera network outputs for all observations. The visual model and its inputs were unchanged. We extracted central front-view SigLIP features from the same keyframes and recomputed motion, progress selection and lane guidance with settings fixed on validation. A direct forward pass on eight validation records reproduced the cached evaluation exactly. The public benchmark recomputes the complete plans directly from the six images. No raw observations or feature caches are distributed.
 
 ### Internal test by command
 
 | Command | Examples | Map guided | Contacts | Rate | ADE (m) | FDE (m) |
 |---|---:|---:|---:|---:|---:|---:|
-| Go straight | 2,239 | 0 | 135 | 6.03% | 1.987 | 4.728 |
-| Follow lane | 1,073 | 1,028 | 137 | 12.77% | 2.524 | 5.967 |
+| Go straight | 2,239 | 0 | 127 | 5.67% | 1.857 | 4.377 |
+| Follow lane | 1,073 | 1,029 | 141 | 13.14% | 2.451 | 5.842 |
 | Stop | 614 | 0 | 94 | 15.31% | 0.028 | 0.055 |
-| Turn right | 348 | 338 | 37 | 10.63% | 2.230 | 4.879 |
-| Turn left | 302 | 282 | 40 | 13.25% | 2.249 | 5.148 |
+| Turn right | 348 | 338 | 34 | 9.77% | 2.121 | 4.666 |
+| Turn left | 302 | 282 | 37 | 12.25% | 2.172 | 5.008 |
 
-Among the 650 turns, 77 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.33% across test examples. Predicted travel averages 28.75 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
+Among the 650 turns, 71 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.27% across test examples. Planned travel averages 28.77 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
 
-Predictions from the same scene share traffic and overlapping time windows. Treat small differences in contact rate cautiously. To estimate the effect of recent motion and braking, we held weights and maps fixed. The comparison used keyframe motion, held stops below 0.15 m/s with history and used the visual trajectory for all other stops. We resampled the 127 test scenes with replacement in 10,000 paired draws (seed 42). The 95% percentile interval for the change in contact rate spans −0.68 to +0.02 percentage points. The corresponding ADE interval is −5.9 to −1.7 cm.
+Plans from the same scene share traffic and overlapping time windows. Treat small differences in contact rate cautiously. To isolate speed selection, we compared plans with and without that step while holding the visual model, motion prior and map rules fixed. We resampled the 127 test scenes with replacement in 10,000 paired draws (seed 42). The 95% percentile interval for the change in contact rate spans −0.68 to +0.22 percentage points. The corresponding ADE interval is −12.1 to −6.9 cm. The overall reduction in contacts includes a local regression of four additional contacts during lane following.
 
-All 4,576 internal test examples had annotation coverage for at least part of the horizon. The metric checks 20 to 60 covered instants per example. A 4.084 × 1.85 m ego rectangle is centered at the predicted position. The collision check uses five substeps per 0.5 s interval with zero evaluation margin. See [aggregate results](../results/metrics.json) for exact values and the dataset fingerprint.
+All 4,576 internal test examples had annotation coverage for at least part of the horizon. The metric checks 20 to 60 covered instants per example. A 4.084 × 1.85 m ego rectangle is centered at the planned position. The collision check uses five substeps per 0.5 s interval with zero evaluation margin. See [aggregate results](../results/metrics.json) for exact values and the dataset fingerprint.
 
 ## Evaluate a raw training checkpoint
 
@@ -69,7 +71,7 @@ The output contains `metrics.json`, `predictions.jsonl`, `report.html` and optio
 | `command_compliance` | Geometric command diagnostic; follow-lane is not scored. |
 | `collision_rate` | Fraction of examples with any touching/overlap against a valid annotated obstacle at a covered sampled instant. |
 | `collision_step_rate` | Per-example fraction of covered sampled instants with any collision, then averaged over observed examples. |
-| `collision_annotation_coverage` | Fraction of valid predicted-horizon sampled instants with annotation-time coverage, averaged over examples. |
+| `collision_annotation_coverage` | Fraction of valid planning-horizon sampled instants with annotation-time coverage, averaged over examples. |
 | `target_collision_rate` | The same footprint protocol applied to the recorded ego trajectory; no samples are removed because its value is nonzero. |
 | `predicted_travel_meters`, `target_travel_meters` | Traveled path length over valid waypoints, including the initial segment. |
 | `planning_score` | ADE + configured coefficient × collision rate; the main validation checkpoint-selection criterion. |
@@ -86,7 +88,7 @@ Other exports include uncertainty diagnostics, lateral/longitudinal errors, ADE 
 
 For a recorded right turn, evaluate imitation with the right-turn command. If you instead request left, ADE/FDE against the recorded right turn are no longer a valid quality judgment. Use the observation-only inference export to inspect command responses, then evaluate route feasibility and safety in a separate simulator or with additional valid demonstrations.
 
-Ground-truth future obstacle boxes are allowed as evaluation references; they are not policy inputs. Logged obstacles do not react to the predicted ego vehicle. Open-loop collision metrics cannot establish how a full interactive rollout would behave.
+Ground-truth future obstacle boxes are allowed as evaluation references; they are not policy inputs. Logged obstacles do not react to the ego plan. Open-loop collision metrics cannot establish how a full interactive rollout would behave.
 
 ## Experimental reporting
 

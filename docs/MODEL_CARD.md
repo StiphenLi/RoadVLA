@@ -5,25 +5,25 @@
 | Property | Value |
 |---|---|
 | Checkpoint | [roadvla-surround.safetensors](../checkpoints/roadvla-surround.safetensors) |
-| Format | SafeTensors, 248,931,868 bytes, stored via Git LFS |
-| SHA-256 | `22de29dcc02735696bf981d0d22edf4be62b47a6132bb985aa50a7d33a6d4241` |
+| Format | SafeTensors, 249,123,676 bytes, stored via Git LFS |
+| SHA-256 | `f9e1e27a18730c6d9bea6d1da0fd4786d9a7ab256819ed6dd001eb1b85699532` |
 | Main network epoch and optimizer step | 10 and 26,720 |
-| Parameters | 619,317,855 total, 62,226,527 trained including the motion branch |
+| Parameters | 619,363,883 total, 62,272,555 trained including both planning components |
 | Vision tower | [SigLIP base patch16 224](https://huggingface.co/google/siglip-base-patch16-224/tree/7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed) |
 | Language model | [Qwen2.5 0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775) |
 
-The file contains the trained parameters and configuration metadata. The loader reconstructs frozen parameters from [pinned backbone revisions](../models/revisions.py), checks the set of trained keys and verifies the fingerprint of the complete model before inference. The reconstructed main network matched the training checkpoint at export. The motion branch has its own verified tensor fingerprint. The release excludes optimizer state and training examples.
+The file contains the trained parameters and configuration metadata. The loader reconstructs frozen parameters from [pinned backbone revisions](../models/revisions.py), checks the set of trained keys and verifies the fingerprint of the complete model before inference. The reconstructed main network matched the training checkpoint at export. The motion prior and progress cost have their own verified tensor fingerprints. The release excludes optimizer state and training examples.
 
 ## Inputs and supervision
 
-The model takes six RGB images resized to 224 × 224, calibration and timing, an English navigation instruction, ego pose and motion. It outputs 12 ego-frame waypoints over six seconds. The planner stabilizes near-stationary headings and combines a visual path with a learned motion forecast when history is available. See [inference](INFERENCE.md).
+The model takes six RGB images resized to 224 × 224, calibration and timing, an English navigation instruction, ego pose and motion. It outputs 12 ego-frame waypoints over six seconds. The planner stabilizes near-stationary headings and selects a speed profile along a command-conditioned reference path when history is available. See [inference](INFERENCE.md).
 
 Training used 21,376 records from 595 scenes of nuScenes trainval. The loss combines trajectory imitation and geometric supervision against annotated obstacle tracks. The reported results use recent front camera poses from local metadata, an explicit stop rule and lane guidance from the current localized pose and nuScenes expansion maps. Future obstacle boxes are excluded from inference. The recorded maneuver supplies the command during the benchmark.
 
 ## Performance and intended use
 
-The selected validation contact rate was **9.20%**. On the internal test split, **9.68%** of planned trajectories overlapped an annotated obstacle at least once. ADE was **1.886 m** and FDE was **4.431 m**. See the [full evaluation](EVALUATION.md) and [machine-readable results](../results/metrics.json).
+The selected validation contact rate was **8.74%**. On the internal test split, **9.46%** of planned trajectories overlapped an annotated obstacle at least once. ADE was **1.792 m** and FDE was **4.204 m**. See the [full evaluation](EVALUATION.md) and [machine-readable results](../results/metrics.json).
 
-This model is for offline research on command-conditioned imitation. The experiment does not establish real-time feasibility, traffic-rule compliance, route selection, closed-loop reliability or safety. Turning and stop commands have higher test contact rates than straight commands. Localization errors or incorrect lane matches can introduce new contacts. The results require the mapped benchmark setup. The stop rule assumes forward motion and constant braking. It cannot model a curved approach or a later restart. The simulator example shows motion through a red-light approach. Do not connect the model to a real vehicle.
+This model is for offline research on command-conditioned imitation. The experiment does not establish real-time feasibility, traffic-rule compliance, route selection, closed-loop reliability or safety. Turning and stop commands have higher test contact rates than straight commands. Localization errors or incorrect lane matches can introduce new contacts. The results require the mapped benchmark setup and exclude external tracks. Optional traffic checks use caller-supplied tracks and assume constant velocities. The camera network does not supply actor tracks. The stop rule assumes forward motion and constant braking. It cannot model a curved approach or a later restart. The simulator example shows motion through a red-light approach. Do not connect the model to a real vehicle.
 
 See the [dataset terms](https://www.nuscenes.org/terms-of-use) and linked upstream model cards before use or redistribution. The [Apache 2.0 license](../LICENSE) covers the project code.

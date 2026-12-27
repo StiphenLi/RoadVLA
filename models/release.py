@@ -13,6 +13,7 @@ from safetensors.torch import load_file, save_file
 from torch import nn
 
 from models.motion_prior import MotionPrior
+from models.progress import TravelCost
 from models.revisions import REVISIONS
 
 
@@ -28,7 +29,12 @@ def fingerprint(values: dict[str, torch.Tensor]) -> str:
 
 
 def export_release(
-    model: nn.Module, path: Path, epoch: int, global_step: int, prior: MotionPrior
+    model: nn.Module,
+    path: Path,
+    epoch: int,
+    global_step: int,
+    prior: MotionPrior,
+    progress: TravelCost | None = None,
 ) -> None:
     config: Any = model.experiment_config
     values = dict(model.state_dict())
@@ -63,6 +69,10 @@ def export_release(
             sort_keys=True,
         ),
     )
+    if progress is not None:
+        learned = {k: t.detach().cpu().contiguous() for k, t in progress.state_dict().items()}
+        params.update({"progress." + k: t for k, t in learned.items()})
+        meta["progress_sha256"] = fingerprint(learned)
     if path.exists():
         raise FileExistsError(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,6 +95,18 @@ def read_release(path: Path, model: nn.Module) -> dict[str, Any]:
     with torch.random.fork_rng(devices=[]):
         prior = MotionPrior()
     prior.load_state_dict(motion, strict=True)
+    learned = {
+        k.removeprefix("progress."): tensors.pop(k)
+        for k in list(tensors)
+        if k.startswith("progress.")
+    }
+    progress = None
+    if learned or "progress_sha256" in info:
+        if not learned or fingerprint(learned) != info.get("progress_sha256"):
+            raise ValueError("Progress cost fingerprint mismatch")
+        with torch.random.fork_rng(devices=[]):
+            progress = TravelCost().eval()
+        progress.load_state_dict(learned, strict=True)
     required = {k for k, p in model.named_parameters() if p.requires_grad}
     if set(tensors) != required:
         raise ValueError("Released weight keys do not match the surround configuration")
@@ -97,6 +119,7 @@ def read_release(path: Path, model: nn.Module) -> dict[str, Any]:
     return dict(
         model=state,
         motion_prior=prior.eval(),
+        progress=progress,
         config=json.loads(info["config"]),
         epoch=int(info["epoch"]),
         global_step=int(info["global_step"]),

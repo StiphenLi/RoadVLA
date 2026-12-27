@@ -50,6 +50,7 @@ dev = [
 
 [project.scripts]
 roadvla-train = "train:main"
+roadvla-plan = "infer:main"
 roadvla-infer = "infer:main"
 roadvla-evaluate = "evaluate:main"
 roadvla-preprocess = "dataset.preprocess_nuscenes:main"

@@ -67,6 +67,8 @@ def run_inference(
     instruction_text: str | None = None,
     views_path: str | Path | None = None,
     map_root: str | Path | None = None,
+    speed_limit_mps: float | None = None,
+    tracks_path: str | Path | None = None,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
@@ -106,6 +108,7 @@ def run_inference(
     model, tokenizer = build_model_and_tokenizer(config)
     weights = load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
     prior = weights.get("motion_prior")
+    progress = weights.get("progress")
     del weights
     model.to(device)
     model.eval()
@@ -136,33 +139,49 @@ def run_inference(
             ego_state=ego_state,
             camera_geometry=camera_geometry,
         )
-    if map_root is not None and prior is None:
-        raise ValueError("Map guidance requires the released surround planner")
+    if any(v is not None for v in (map_root, speed_limit_mps, tracks_path)) and prior is None:
+        raise ValueError("Planning constraints require the released surround planner")
     if prior is not None:
-        from models.motion_prior import refine_plan
+        from models.planner import plan_trajectory
 
         history = state.get("has_history", False)
         if not isinstance(history, bool):
             raise ValueError("ego_state.has_history must be a boolean")
+        if map_root is not None and (
+            not all(k in pose for k in ("x", "y", "heading_radians"))
+            or "map_location" not in supplied
+        ):
+            raise ValueError("Provide a localized ego_pose and map_location in --views")
         recent = None if override_motion else supplied.get("recent_motion")
-        plan = refine_plan(
-            output, prior.to(device).eval(), ego_state, [command_type], [history], [recent]
+        plan = plan_trajectory(
+            output,
+            prior.to(device).eval(),
+            progress.to(device).eval() if progress is not None else None,
+            ego_state,
+            [command_type],
+            [history],
+            recent=[recent],
+            speed_limit=speed_limit_mps,
+            map_root=resolve_project_path(map_root) if map_root is not None else None,
+            pose=ego_pose,
+            locations=[supplied.get("map_location")],
         )
-        if map_root is not None:
-            from models.lane_guidance import guide_plan
+        traffic = None
+        if tracks_path is not None:
+            from models.traffic import plan_with_traffic
 
-            if (
-                not all(k in pose for k in ("x", "y", "heading_radians"))
-                or "map_location" not in supplied
-            ):
-                raise ValueError("Provide a localized ego_pose and map_location in --views")
-            plan = guide_plan(
+            if not history:
+                raise ValueError("Traffic planning requires measured speed history")
+            tracks = json.loads(Path(tracks_path).read_text(encoding="utf-8"))
+            current_speed = float(recent["speed_mps"]) if recent is not None else ego_speed
+            plan, braking = plan_with_traffic(
                 plan,
-                ego_pose,
-                [command_type],
-                [supplied["map_location"]],
-                resolve_project_path(map_root),
+                current_speed,
+                tracks,
+                supplied.get("reference_timestamp_us"),
+                config.training.loss,
             )
+            traffic = {"actors": len(tracks["actors"]), "braking_profile_mps2": braking}
         trajectory, yaw, speed = plan.trajectory[0].cpu(), plan.yaw[0].cpu(), plan.speed[0].cpu()
     else:
         trajectory = output.trajectory[0].float().cpu()
@@ -177,6 +196,7 @@ def run_inference(
             "source": "inference_input",
             "target_independent": True,
         },
+        "task": "ego_trajectory_planning",
         "coordinate_frame": "ego",
         "coordinate_convention": {"x": "forward_meters", "y": "left_meters"},
         "ego_pose_input": {"x": ego_x, "y": ego_y, "heading_radians": ego_heading},
@@ -198,6 +218,22 @@ def run_inference(
             result["map_location"] = supplied["map_location"]
         result["motion_correction_active"] = bool(plan.active[0])
         result["heading_hold_mps"] = 0.1
+        if traffic is not None:
+            result["traffic_check"] = traffic
+        if plan.profile_index is not None:
+            selected = int(plan.profile_index[0])
+            result["planning"] = {
+                "mode": (
+                    "speed_profile_selection"
+                    if selected >= 0
+                    else "stop"
+                    if command_type == "stop"
+                    else "no_speed_history"
+                ),
+                "candidate_count": 5 if selected >= 0 else 0,
+                "selected_profile_index": selected if selected >= 0 else None,
+                "speed_limit_mps": speed_limit_mps,
+            }
         return result
     if output.log_std is not None:
         result["trajectory_std"] = torch.exp(output.log_std[0].float()).cpu().tolist()
@@ -232,6 +268,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="nuScenes root for static lane guidance with a localized --views file",
     )
+    parser.add_argument(
+        "--tracks", type=Path, help="Current actor boxes and velocities at the reference timestamp"
+    )
+    parser.add_argument(
+        "--speed-limit-mps",
+        type=float,
+        help="Limit planned speed in m/s, subject to the braking bound (requires motion history)",
+    )
     parser.add_argument("--ego-speed", type=float, default=None)
     parser.add_argument("--ego-x", type=float, default=None)
     parser.add_argument("--ego-y", type=float, default=None)
@@ -240,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ego-yaw-rate", type=float, default=None)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--precision", default="auto", choices=["auto", "fp32", "fp16", "bf16"])
-    parser.add_argument("--output", type=Path, default=Path("outputs/inference/prediction.json"))
+    parser.add_argument("--output", type=Path, default=Path("outputs/planning/plan.json"))
     parser.add_argument("--visualization", type=Path, default=None)
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     return parser
@@ -265,17 +309,19 @@ def main(argv: list[str] | None = None) -> int:
         instruction_text=args.text,
         views_path=args.views,
         map_root=args.map_root,
+        speed_limit_mps=args.speed_limit_mps,
+        tracks_path=args.tracks,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    print(f"Prediction saved to {destination}")
+    print(f"Plan saved to {destination}")
     if args.visualization:
         trajectory = result.get("trajectory")
         navigation = result.get("navigation_command")
         if not isinstance(trajectory, list) or not isinstance(navigation, Mapping):
             raise RuntimeError("Inference result has an invalid trajectory or command")
-        prediction = np.asarray(
+        planned_xy = np.asarray(
             [
                 [float(point["x"]), float(point["y"])]
                 for point in trajectory
@@ -288,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         visualization = save_trajectory_visualization(
             image_path=str(result["image"]),
             instruction=str(navigation["text"]),
-            prediction_xy=prediction,
+            prediction_xy=planned_xy,
             target_xy=None,
             predicted_std=std,
             output_path=resolve_project_path(args.visualization),

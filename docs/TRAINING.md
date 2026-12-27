@@ -45,7 +45,7 @@ Resume restores the training state at a completed epoch. Preserve the camera ord
 
 To initialize a new fine-tuning run from the release, use a fresh directory and `--init-checkpoint checkpoints/roadvla-surround.safetensors`. Optimizer and scheduler history are absent from the release.
 
-## Fit the motion branch and package the planner
+## Fit the planning components and export the checkpoint
 
 The visual network trains for ten epochs. The released model also uses a small feed-forward network fitted separately on training records with observed motion. Run this step after completing the ten-epoch recipe.
 
@@ -55,10 +55,12 @@ python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/las
 
 The script reads the chronological training manifest and skips the first observation of each scene when fitting the motion branch. It learns displacement residuals relative to constant speed. It uses the command, current speed, acceleration and yaw rate. Future positions supervise the training loss only. The branch fits on CPU with seed 42, two threads, 42 epochs, batches of 256, AdamW and cosine decay. Its loss combines the masked position error and 0.6 times the step displacement error, with smooth norms. No new training data or extra pretrained backbones are needed.
 
-The output is one inference file containing the trained visual and language parameters, fusion, trajectory head and motion branch. Use a fresh output path for each local run. The downloadable weights already include this step. When using the release as a training initializer, only the main network is loaded into the training engine. Refit the motion branch during final packaging.
+The same script fits the progress cost using 17,552 non-stop training examples with history. It streams the original camera pose metadata, then encodes the front keyframes with frozen SigLIP. It stores pooled features at FP16 precision in memory. The 46,028-parameter network learns preferred longitudinal progress from masked travel and step-length errors. It uses AdamW on CPU, two threads, seed 42, 24 epochs, batches of 256 and cosine decay from 0.0025 to 0.00015. Validation and test samples are excluded. The main network remains fixed.
+
+The output is one planning checkpoint containing the trained language, camera, fusion and trajectory parameters, the motion prior and the learned progress cost. Use a fresh output path for each local run. The downloadable weights already include this step. When using the release as a training initializer, only the main network is loaded into the training engine. Refit both planning components during final packaging.
 
 ## Selection
 
-Select on validation using ADE + 20 × contact rate with the rate expressed as a fraction. The training loop writes the checkpoint with the lowest raw validation score to `best.pt`. Its score excludes postprocessing. For the released pipeline, the selected configuration combines ten completed epochs, the fitted motion branch, a recent motion estimate, the explicit stop rule and static lane guidance. The benchmark computes the recent motion estimate from the original local metadata. The inference rules require no additional training or preprocessing. The internal test was scored after fixing the rule. Keep local training artifacts outside Git.
+Select on validation using ADE + 20 × contact rate with the rate expressed as a fraction. The training loop writes the checkpoint with the lowest raw validation score to `best.pt`. Its score excludes postprocessing. For the released pipeline, the selected configuration combines ten completed epochs, the motion prior, speed profile selection, a recent motion estimate, the explicit stop rule and static lane guidance. The benchmark computes the recent motion estimate from the original local metadata. The inference rules require no additional training or preprocessing. The internal test was scored after fixing the rule. Keep local training artifacts outside Git.
 
 See [evaluation](EVALUATION.md) for the full protocol.

@@ -7,7 +7,8 @@ import torch
 
 from dataset.cameras import NUSCENES_CAMERAS
 from models.checkpoint import load_checkpoint
-from models.motion_prior import refine_plan
+from models.motion_prior import COMMANDS, _motion_state, refine_plan
+from models.progress import choose_progress
 from models.registry import build_model_and_tokenizer
 from utils.config import load_config
 from utils.device import autocast_context, resolve_device, resolve_precision
@@ -33,6 +34,37 @@ def configure():
     return c
 
 
+@torch.inference_mode()
+def plan_trajectory(
+    output,
+    prior,
+    progress,
+    state,
+    commands,
+    history,
+    *,
+    recent=None,
+    speed_limit=None,
+    map_root=None,
+    pose=None,
+    locations=None,
+):
+    """Select progress first, then use the chosen distances for lane guidance."""
+    path = refine_plan(output, prior, state, commands, history, recent)
+    if progress is not None:
+        motion = _motion_state(state, history, recent)
+        ids = torch.tensor([COMMANDS.index(c) for c in commands], device=state.device)
+        goal = progress(motion, state, ids, output.auxiliary["front_context"])
+        path = choose_progress(path, motion, commands, history, goal, speed_limit=speed_limit)
+    elif speed_limit is not None:
+        raise ValueError("Speed limits require a checkpoint with a learned progress cost")
+    if map_root is not None:
+        from models.lane_guidance import guide_plan
+
+        path = guide_plan(path, pose, commands, locations, map_root)
+    return path
+
+
 class Planner:
     def __init__(self, checkpoint: Path = WEIGHTS, device: str = "auto") -> None:
         self.c = configure()
@@ -45,11 +77,14 @@ class Planner:
         if state["epoch"] != 9 or state["global_step"] != 26720:
             raise RuntimeError("Invalid epoch")
         self.prior = state["motion_prior"].to(self.device).eval()
+        self.progress = (
+            state["progress"].to(self.device).eval() if state.get("progress") is not None else None
+        )
         del state
         self.model.to(self.device).eval()
 
     @torch.inference_mode()
-    def plan(self, inputs, history, *, recent=None, map_root: Path | None = None):
+    def plan(self, inputs, history, *, recent=None, speed_limit=None, map_root: Path | None = None):
         # Only observation keys are passed to the network and speed adjustment.
         with autocast_context(self.device, self.dtype):
             pred = self.model(
@@ -65,18 +100,16 @@ class Planner:
                     )
                 }
             )
-        plan = refine_plan(
-            pred, self.prior, inputs["ego_state"], inputs["command_types"], history, recent
+        return plan_trajectory(
+            pred,
+            self.prior,
+            self.progress,
+            inputs["ego_state"],
+            inputs["command_types"],
+            history,
+            recent=recent,
+            speed_limit=speed_limit,
+            map_root=map_root,
+            pose=inputs["ego_pose"],
+            locations=[m["location"] for m in inputs["metadata"]] if map_root is not None else None,
         )
-
-        if map_root is not None:
-            from models.lane_guidance import guide_plan
-
-            plan = guide_plan(
-                plan,
-                inputs["ego_pose"],
-                inputs["command_types"],
-                [m["location"] for m in inputs["metadata"]],
-                map_root,
-            )
-        return plan

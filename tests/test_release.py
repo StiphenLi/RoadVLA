@@ -91,6 +91,7 @@ class TestExample(unittest.TestCase):
         from tempfile import TemporaryDirectory
 
         from models.motion_prior import MotionPrior
+        from models.progress import TravelCost
         from models.release import export_release, read_release
         from models.revisions import REVISIONS
         from utils.config import load_config
@@ -104,7 +105,13 @@ class TestExample(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "weights.safetensors"
             prior = MotionPrior()
-            export_release(network, path, epoch=9, global_step=26720, prior=prior)
+            progress = TravelCost()
+            export_release(
+                network, path, epoch=9, global_step=26720, prior=prior, progress=progress
+            )
+            loaded = read_release(path, network)["progress"]
+            for key, value in progress.state_dict().items():
+                torch.testing.assert_close(value, loaded.state_dict()[key])
             recovered = read_release(path, network)["motion_prior"]
             for key, value in prior.state_dict().items():
                 torch.testing.assert_close(value, recovered.state_dict()[key])
@@ -127,8 +134,11 @@ class TestExample(unittest.TestCase):
 
         folder = Path("examples/carla")
         sample = json.loads((folder / "views.json").read_text(encoding="utf-8"))
-        result = json.loads((folder / "prediction.json").read_text(encoding="utf-8"))
+        result = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
         self.assertEqual(set(sample["views"]), set(NUSCENES_CAMERAS))
+        self.assertEqual(result["task"], "ego_trajectory_planning")
+        self.assertEqual(result["planning"]["candidate_count"], 5)
+        self.assertTrue(0 <= result["planning"]["selected_profile_index"] < 5)
         for name, view in sample["views"].items():
             self.assertEqual(view["image_path"], result["views"][name])
             features = camera_features(view, sample["reference_timestamp_us"])
@@ -152,6 +162,11 @@ class TestExample(unittest.TestCase):
         for split in ["validation", "test"]:
             section = metrics[split]
             groups_by_command = section["by_command"]
+            self.assertEqual(len(section["profile_counts"]), 5)
+            self.assertEqual(
+                sum(section["profile_counts"]) + groups_by_command["stop"]["records"],
+                section["active"],
+            )
             self.assertTrue(0 < section["recent_motion"] <= section["records"] - section["scenes"])
             for key in ("ade", "fde"):
                 total = sum(group[key] * group["records"] for group in groups_by_command.values())
