@@ -2,7 +2,7 @@
 
 ## Reproduce the released model
 
-Use a [prepared full trainval dataset](DATASET.md), the [verified weights](MODEL_CARD.md) and a fresh output directory for each split.
+Use a [prepared full trainval dataset](DATASET.md), the [verified weights](MODEL_CARD.md), the four static expansion maps and a fresh output directory for each split. These scores require a current pose in the correct map coordinate frame.
 
 ```sh
 python -m scripts.benchmark_release --split val --device cuda --output outputs/release-val
@@ -13,8 +13,8 @@ Read `metrics.json` for the summary and keep the per-example `paired.jsonl` loca
 
 | Split | ADE (m) ↓ | FDE (m) ↓ | Contacts ↓ | Contact rate ↓ | Score ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 1.961 | 4.718 | 494 / 4,599 | 10.74% | 4.109 |
-| Internal test | 2.069 | 4.929 | 566 / 4,576 | 12.37% | 4.543 |
+| Validation | 1.839 | 4.352 | 432 / 4,599 | 9.39% | 3.718 |
+| Internal test | 1.924 | 4.495 | 458 / 4,576 | 10.01% | 3.925 |
 
 The training split contains 595 scenes. Validation uses 128 other scenes and the internal test has 127. The release was chosen by validation ADE + 20 × contact rate, with the rate expressed as a fraction. Internal test data has been used in past development cycles. This evaluation is a development benchmark. All 30,551 examples receive commands inferred from the recorded maneuver (`trajectory_oracle`). Results measure conditional imitation on a project-specific split of nuScenes trainval.
 
@@ -24,23 +24,29 @@ The network receives six views, a command, pose, speed, acceleration and yaw rat
 
 For non-stop commands with reliable history, a motion network contributes 65% of the planned positions and the visual branch contributes 35%. The motion branch learns displacement residuals from training examples only. The first observation of each scene uses the stabilized visual branch alone. An explicit stop with a measured speed below 0.15 m/s and valid history holds the vehicle stationary. A stop command at higher speed retains the visual trajectory. Speed and heading are recomputed after fusion. Read [the architecture](ARCHITECTURE.md) and [the training recipe](TRAINING.md) for details.
 
+### Static map inputs
+
+The release benchmark uses current localization, the current region and static lane geometry after motion fusion. Lane guidance ran on 1,399 of 4,599 validation records and 1,650 of 4,576 internal test records. Every other prediction passes through unchanged, including all straight and stop commands. A map match steers the predicted displacements toward a connected route while preserving their lengths. The largest absolute change in one half-second travel distance over all test examples was below 0.00001 m, attributable to floating-point rounding.
+
+The measured run reused cached six-camera network outputs for all observations. We recomputed the motion and map steps with fixed validation-selected settings. A direct forward pass on eight validation records reproduced the cached evaluation exactly. The public benchmark recomputes all model predictions directly from the six images. No raw observations or prediction caches are distributed.
+
 ### Internal test by command
 
-| Command | Examples | Contacts | Rate | ADE (m) | FDE (m) |
-|---|---:|---:|---:|---:|---:|
-| Go straight | 2,239 | 139 | 6.21% | 2.018 | 4.774 |
-| Follow lane | 1,073 | 176 | 16.40% | 2.888 | 6.940 |
-| Stop | 614 | 99 | 16.12% | 0.044 | 0.081 |
-| Turn right | 348 | 83 | 23.85% | 2.825 | 6.726 |
-| Turn left | 302 | 69 | 22.85% | 2.792 | 6.723 |
+| Command | Examples | Map guided | Contacts | Rate | ADE (m) | FDE (m) |
+|---|---:|---:|---:|---:|---:|---:|
+| Go straight | 2,239 | 0 | 139 | 6.21% | 2.018 | 4.774 |
+| Follow lane | 1,073 | 1,029 | 140 | 13.05% | 2.564 | 6.045 |
+| Stop | 614 | 0 | 99 | 16.12% | 0.044 | 0.081 |
+| Turn right | 348 | 339 | 39 | 11.21% | 2.302 | 5.005 |
+| Turn left | 302 | 282 | 41 | 13.58% | 2.337 | 5.311 |
 
-Turning commands have the highest contact rates. The mean fraction of covered instants with contact is 3.81% across test examples. Predicted travel averages 28.75 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
+Among the 650 turns, 80 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.38% across test examples. Predicted travel averages 28.75 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
 
 All 4,576 internal test examples had annotation coverage for at least part of the horizon. The metric checks 20 to 60 covered instants per example. A 4.084 × 1.85 m ego rectangle is centered at the predicted position. The collision check uses five substeps per 0.5 s interval with zero evaluation margin. See [aggregate results](../results/metrics.json) for exact values and the dataset fingerprint.
 
 ## Evaluate a raw training checkpoint
 
-The general evaluator below scores the network outputs before inference-time corrections and motion fusion. Use it to assess a local training run.
+The general evaluator below scores the network outputs before motion fusion and lane guidance. Use it to assess a local training run.
 
 
 ```bash

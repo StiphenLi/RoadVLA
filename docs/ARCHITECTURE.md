@@ -63,7 +63,7 @@ L = L_existing_trajectory_terms
     + collision_weight * L_collision
 ```
 
-The main profile also enables a cumulative-distance term. No drivable-area/off-road penalty is currently implemented; map downloads do not imply that map geometry enters this policy.
+The main profile also enables a cumulative-distance term. The training objective has no drivable-area penalty. Static lane geometry is used during inference after the network predicts its motion.
 
 The default checkpoint selection minimizes:
 
@@ -80,3 +80,15 @@ The checkpoint contains a separate 18,136-parameter motion branch fitted on the 
 For a non-stop command with reliable motion history, the final position at each time is 35% of the calibrated six-camera trajectory plus 65% of this motion forecast. Both paths are expressed in the same fixed ego frame. The code recomputes heading and speed from the combined displacements. First observations use the visual prediction with heading stabilization. See [inference](INFERENCE.md) for the stop rule and the input contract.
 
 The motion branch changes inference only. Future obstacles remain training and evaluation targets. See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for reproducibility.
+
+
+## Static lane guidance
+
+[Lane guidance](../models/lane_guidance.py) accepts the predicted path, the current global ego pose, the nuScenes location and the requested maneuver. It never receives the recorded future path, the future ego pose, object annotations or any per-record identifiers. It does not change checkpoint weights.
+
+1. Discretize the directed lanes and connectors of the local expansion map every 0.5 m. For each eligible prediction, query the 48 nearest points and keep lane entrances within 2.6 m and 0.55 radians of the current pose.
+2. Follow outgoing edges until the route covers the predicted travel distance. Reject cycles and discontinuous connections. The search examines at most 96 states and 12 segments per route.
+3. Transform candidate centerlines into the current ego frame. Sample each at the network's cumulative travel distances and ease the initial offset toward the lane over a 10 m length scale. Rank by pose alignment, deviation from the prediction and agreement with the requested turn. Retain the original prediction when no complete candidate scores 11 or less.
+4. Blend the predicted and mapped displacement vectors, then rescale each to its original length. A turn gives the map a weight of 0.85. A follow-lane command uses 0.35, increasing to 0.75 if the mapped endpoint bearing exceeds 0.12 radians in magnitude. Recompute heading after blending and preserve the previous heading for near-stationary steps.
+
+Straight and stop commands bypass guidance. The algorithm assumes accurate localization and connected lane geometry. An ambiguous fork, a lane change or an outdated map may select a poor route. Map matching does not check traffic lights, right of way or moving obstacles.

@@ -59,6 +59,6 @@ The output is one inference file containing the trained visual and language para
 
 ## Selection
 
-Select on validation using ADE + 20 × contact rate with the rate expressed as a fraction. The training loop writes the checkpoint with the lowest raw validation score to `best.pt`. Its score excludes postprocessing. For the released pipeline, ten completed epochs and the calibrated fusion rule gave the selected validation result. The internal test was scored after fixing the rule. Keep local training artifacts outside Git.
+Select on validation using ADE + 20 × contact rate with the rate expressed as a fraction. The training loop writes the checkpoint with the lowest raw validation score to `best.pt`. Its score excludes postprocessing. For the released pipeline, the selected configuration combines ten completed epochs, the fitted motion branch and static lane guidance. The map step is applied after inference and requires no extra training. The internal test was scored after fixing the rule. Keep local training artifacts outside Git.
 
 See [evaluation](EVALUATION.md) for the full protocol.

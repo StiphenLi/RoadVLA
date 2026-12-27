@@ -41,13 +41,20 @@ For `stop`, an already stationary vehicle (measured speed below 0.15 m/s with hi
 
 `motion_correction_active` indicates whether motion fusion or the stationary hold was applied. Displacements determine the final speeds and headings, with the last heading retained near zero speed.
 
-## Export an observation from a local split
+## Use a localized nuScenes observation
+
+To reproduce the benchmark's map setup, install the [expansion maps](DATASET.md) and export an observation with a known map location. The first record of the supplied validation split is a left turn in Singapore One-North.
 
 ```sh
-python -m scripts.export_inference_sample --config configs/surround.yaml --split test --index 0 --output outputs/views.json
+python -m scripts.export_inference_sample --config configs/surround.yaml --split val --index 0 --output outputs/views.json
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views outputs/views.json --command turn_left --map-root data/nuscenes --output outputs/turn.json
 ```
 
-Pass `--views outputs/views.json` to the inference command with a suitable navigation instruction. Keep exported local sample paths and images private.
+The `--map-root` argument points to the directory containing `maps/expansion/`. The exported JSON must include `map_location` and the current `ego_pose` in the same coordinate frame. The supported regions are `boston-seaport`, `singapore-hollandvillage`, `singapore-onenorth` and `singapore-queenstown`. Keep local sample exports private.
+
+The result includes `lane_guidance_active`. It is true when a valid lane route guided this prediction. It is false without a match, for straight and stop commands, or when the map option is omitted. The route is inferred from road connectivity, current pose, command and predicted travel. No future annotations are read by the map matcher. See [the geometry details](ARCHITECTURE.md#static-lane-guidance).
+
+Omit `--map-root` for CARLA or any observation outside the four supported map frames. The CARLA example illustrates inference without localization on a nuScenes map. The reported benchmark numbers apply to the localized nuScenes setup.
 
 ## Optional CARLA capture
 

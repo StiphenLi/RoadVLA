@@ -18,23 +18,37 @@ def export_sample(config, split: str, index: int, output: str | Path):
     if not 0 <= index < len(records):
         raise IndexError("Select a record in the specified split")
     record = records[index]
-    has_history = any(r.scene_token == record.scene_token and r.timestamp_us < record.timestamp_us
-                      for r in records[:index])
+    has_history = any(
+        r.scene_token == record.scene_token and r.timestamp_us < record.timestamp_us
+        for r in records[:index]
+    )
     if not config.data.cameras:
         raise ValueError("This exporter requires a multi-camera profile")
     views = {}
     for camera in config.data.cameras:
         view = dict(record.camera_views[camera])
-        view["image_path"] = str(resolve_manifest_asset(view["image_path"], manifest,
-                                                       resolve_project_path(config.data.root)))
+        view["image_path"] = str(
+            resolve_manifest_asset(
+                view["image_path"], manifest, resolve_project_path(config.data.root)
+            )
+        )
         views[camera] = view
     ego = record.ego_state
     payload = {
-        "reference_timestamp_us": record.timestamp_us, "views": views,
-        "ego_pose": {"x": ego.translation_global[0], "y": ego.translation_global[1],
-                     "heading_radians": quaternion_yaw(ego.rotation_global)},
-        "ego_state": {"speed_mps": ego.speed_mps, "acceleration_mps2": ego.acceleration_mps2,
-                      "yaw_rate_rps": ego.yaw_rate_rps, "has_history": has_history},
+        "map_location": record.location,
+        "reference_timestamp_us": record.timestamp_us,
+        "views": views,
+        "ego_pose": {
+            "x": ego.translation_global[0],
+            "y": ego.translation_global[1],
+            "heading_radians": quaternion_yaw(ego.rotation_global),
+        },
+        "ego_state": {
+            "speed_mps": ego.speed_mps,
+            "acceleration_mps2": ego.acceleration_mps2,
+            "yaw_rate_rps": ego.yaw_rate_rps,
+            "has_history": has_history,
+        },
     }
     atomic_write_json(output, payload)
     return payload
@@ -48,8 +62,12 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path, default=Path("outputs/inference/views.json"))
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     args = parser.parse_args(argv)
-    export_sample(load_config(args.config, args.overrides), args.split, args.index,
-                  resolve_project_path(args.output))
+    export_sample(
+        load_config(args.config, args.overrides),
+        args.split,
+        args.index,
+        resolve_project_path(args.output),
+    )
     print(f"Current observations saved to {args.output}; no future labels exported")
     return 0
 

@@ -50,7 +50,7 @@ class Planner:
         self.model.to(self.device).eval()
 
     @torch.inference_mode()
-    def plan(self, inputs, history):
+    def plan(self, inputs, history, *, map_root: Path | None = None):
         # Only observation keys are passed to the network and speed adjustment.
         with autocast_context(self.device, self.dtype):
             pred = self.model(
@@ -68,6 +68,18 @@ class Planner:
             )
         obs = inputs["ego_state"][:, 0].double()
         corrected = adjust_speed(pred.trajectory, pred.yaw, pred.speed, obs, history)
-        return combine_plan(
+        plan = combine_plan(
             corrected, self.prior, inputs["ego_state"], inputs["command_types"], history
         )
+
+        if map_root is not None:
+            from models.lane_guidance import guide_plan
+
+            plan = guide_plan(
+                plan,
+                inputs["ego_pose"],
+                inputs["command_types"],
+                [m["location"] for m in inputs["metadata"]],
+                map_root,
+            )
+        return plan

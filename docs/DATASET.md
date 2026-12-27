@@ -92,7 +92,7 @@ python -m dataset.preprocess_nuscenes --config configs/surround.yaml --navigatio
 
 Use matching `data.navigation_commands` and `data.command_fallback` settings in your saved training configuration, for example CLI `--set data.navigation_commands=route_commands.json --set data.command_fallback=require_external`. External entries take priority over the oracle fallback. Attest independence only for genuine route annotations known by the capture time. These instructions must match the recorded maneuver for imitation training; the preflight catches clearly opposite left/right demonstrations but cannot verify every route.
 
-The optional `map_context` heuristic uses current map topology. It does not know the driver's intended branch at ambiguous junctions and is not the main training recipe. Map expansion files are available for that option and later map-based experiments; the surround policy does not directly consume map features.
+The optional `map_context` command heuristic uses current map topology to propose instructions. The released benchmark instead derives commands from the demonstrated maneuver. After prediction, a separate lane guidance step uses the current pose and directed lane geometry from the four expansion maps. It does not read future poses or annotations. See [architecture](ARCHITECTURE.md#static-lane-guidance).
 
 Never relabel one right-turn recording as a left-turn training example while keeping its right-turn target. To supervise several continuations of the identical scene, obtain additional valid demonstrations or simulator rollouts.
 

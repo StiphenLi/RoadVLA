@@ -66,6 +66,7 @@ def run_inference(
     overrides: list[str] | None = None,
     instruction_text: str | None = None,
     views_path: str | Path | None = None,
+    map_root: str | Path | None = None,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
@@ -79,9 +80,16 @@ def run_inference(
     ego_y = float(pose.get("y", 0.0)) if ego_y is None else ego_y
     ego_heading = float(pose.get("heading_radians", 0.0)) if ego_heading is None else ego_heading
     ego_speed = float(state.get("speed_mps", 0.0)) if ego_speed is None else ego_speed
-    ego_acceleration = float(state.get("acceleration_mps2", 0.0)) if ego_acceleration is None else ego_acceleration
+    ego_acceleration = (
+        float(state.get("acceleration_mps2", 0.0)) if ego_acceleration is None else ego_acceleration
+    )
     ego_yaw_rate = float(state.get("yaw_rate_rps", 0.0)) if ego_yaw_rate is None else ego_yaw_rate
-    if not np.isfinite([ego_x, ego_y, ego_heading, ego_speed, ego_acceleration, ego_yaw_rate]).all() or ego_speed < 0:
+    if (
+        not np.isfinite(
+            [ego_x, ego_y, ego_heading, ego_speed, ego_acceleration, ego_yaw_rate]
+        ).all()
+        or ego_speed < 0
+    ):
         raise ValueError("Ego inputs must be finite, with non-negative speed")
     if config.data.cameras:
         if views_path is None or image_path is not None:
@@ -95,8 +103,8 @@ def run_inference(
         pixel_values = preprocess_image(image_path, config.data.image_size)
     pixel_values = pixel_values.to(device)
     model, tokenizer = build_model_and_tokenizer(config)
-    weights=load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
-    prior=weights.get("motion_prior")
+    weights = load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
+    prior = weights.get("motion_prior")
     del weights
     model.to(device)
     model.eval()
@@ -106,7 +114,9 @@ def run_inference(
     input_text = instruction_text.strip() if instruction_text is not None else None
     if input_text == "":
         raise ValueError("instruction_text must not be empty")
-    command_type = normalize_command_type(input_text if input_text is not None else command_type or "")
+    command_type = normalize_command_type(
+        input_text if input_text is not None else command_type or ""
+    )
     model_instruction = render_navigation_instruction("inference", command_type)
     displayed_instruction = input_text or model_instruction
     encoded = tokenizer.batch_encode([model_instruction], max_length=config.data.max_text_length)
@@ -115,9 +125,7 @@ def run_inference(
     ego_state = torch.tensor(
         [[ego_speed, ego_acceleration, ego_yaw_rate]], dtype=torch.float32, device=device
     )
-    ego_pose = torch.tensor(
-        [[ego_x, ego_y, ego_heading]], dtype=torch.float32, device=device
-    )
+    ego_pose = torch.tensor([[ego_x, ego_y, ego_heading]], dtype=torch.float32, device=device)
     with torch.inference_mode(), autocast_context(device, dtype):
         output = model(
             pixel_values=pixel_values,
@@ -127,14 +135,34 @@ def run_inference(
             ego_state=ego_state,
             camera_geometry=camera_geometry,
         )
+    if map_root is not None and prior is None:
+        raise ValueError("Map guidance requires the released surround planner")
     if prior is not None:
         from models.motion_prior import combine_plan
         from models.speed_adjust import adjust_speed
+
         history = state.get("has_history", False)
         if not isinstance(history, bool):
             raise ValueError("ego_state.has_history must be a boolean")
-        visual = adjust_speed(output.trajectory,output.yaw,output.speed,ego_state[:,0],[history])
-        plan = combine_plan(visual,prior.to(device).eval(),ego_state,[command_type],[history])
+        visual = adjust_speed(
+            output.trajectory, output.yaw, output.speed, ego_state[:, 0], [history]
+        )
+        plan = combine_plan(visual, prior.to(device).eval(), ego_state, [command_type], [history])
+        if map_root is not None:
+            from models.lane_guidance import guide_plan
+
+            if (
+                not all(k in pose for k in ("x", "y", "heading_radians"))
+                or "map_location" not in supplied
+            ):
+                raise ValueError("Provide a localized ego_pose and map_location in --views")
+            plan = guide_plan(
+                plan,
+                ego_pose,
+                [command_type],
+                [supplied["map_location"]],
+                resolve_project_path(map_root),
+            )
         trajectory, yaw, speed = plan.trajectory[0].cpu(), plan.yaw[0].cpu(), plan.speed[0].cpu()
     else:
         trajectory = output.trajectory[0].float().cpu()
@@ -165,6 +193,9 @@ def run_inference(
         ],
     }
     if prior is not None:
+        result["lane_guidance_active"] = plan.map_active is not None and bool(plan.map_active[0])
+        if map_root is not None:
+            result["map_location"] = supplied["map_location"]
         result["motion_correction_active"] = bool(plan.active[0])
         result["heading_hold_mps"] = 0.1
         return result
@@ -184,7 +215,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--checkpoint", type=Path, required=True)
     images = parser.add_mutually_exclusive_group(required=True)
     images.add_argument("--image", type=Path, help="Legacy single-camera image")
-    images.add_argument("--views", type=Path, help="Calibrated camera-view JSON; see docs/INFERENCE.md")
+    images.add_argument(
+        "--views", type=Path, help="Calibrated camera-view JSON; see docs/INFERENCE.md"
+    )
     command_group = parser.add_mutually_exclusive_group(required=True)
     command_group.add_argument(
         "--command",
@@ -193,6 +226,11 @@ def build_parser() -> argparse.ArgumentParser:
     command_group.add_argument(
         "--text",
         help="Navigation text in a supported English or French form, for example 'Tourne à gauche'",
+    )
+    parser.add_argument(
+        "--map-root",
+        type=Path,
+        help="nuScenes root for static lane guidance with a localized --views file",
     )
     parser.add_argument("--ego-speed", type=float, default=None)
     parser.add_argument("--ego-x", type=float, default=None)
@@ -226,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         overrides=args.overrides,
         instruction_text=args.text,
         views_path=args.views,
+        map_root=args.map_root,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)
@@ -237,7 +276,11 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(trajectory, list) or not isinstance(navigation, Mapping):
             raise RuntimeError("Inference result has an invalid trajectory or command")
         prediction = np.asarray(
-            [[float(point["x"]), float(point["y"])] for point in trajectory if isinstance(point, Mapping)],
+            [
+                [float(point["x"]), float(point["y"])]
+                for point in trajectory
+                if isinstance(point, Mapping)
+            ],
             dtype=np.float32,
         )
         std_value = result.get("trajectory_std")

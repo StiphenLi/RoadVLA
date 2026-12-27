@@ -151,13 +151,23 @@ class TestExample(unittest.TestCase):
         self.assertEqual(metrics["checkpoint"], Path(NAME).name)
         for split in ["validation", "test"]:
             section = metrics[split]
+            groups_by_command = section["by_command"]
+            self.assertEqual(
+                section["map_guided"], sum(r["map_guided"] for r in groups_by_command.values())
+            )
+            self.assertEqual(groups_by_command["go_straight"]["map_guided"], 0)
+            self.assertEqual(groups_by_command["stop"]["map_guided"], 0)
+            self.assertEqual(
+                sum(g["records"] for g in groups_by_command.values()), section["records"]
+            )
+            self.assertEqual(
+                sum(g["contacts"] for g in groups_by_command.values()),
+                section["planner"]["contacts"],
+            )
             for name in ["planner", "ref"]:
                 row = section[name]
                 self.assertAlmostEqual(row["contacts"] / section["records"], row["rate"])
                 self.assertAlmostEqual(row["ade"] + 20 * row["rate"], row["score"], places=5)
-        groups = list(metrics["test"]["by_command"].values())
-        self.assertEqual(sum(g["records"] for g in groups), metrics["test"]["records"])
-        self.assertEqual(sum(g["contacts"] for g in groups), metrics["test"]["planner"]["contacts"])
 
 
 class TestMotionPrior(unittest.TestCase):

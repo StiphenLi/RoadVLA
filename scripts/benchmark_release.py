@@ -76,6 +76,14 @@ def run(output, checkpoint, device, split):
     torch.manual_seed(42)
     model = Planner(path, device)
     c = model.c
+    from dataset.download_nuscenes_maps import verify_map_expansion
+
+    map_root = resolve_project_path(c.data.root)
+    errors = verify_map_expansion(map_root)
+    if errors:
+        raise FileNotFoundError(
+            "Install the four map expansion files before benchmarking: " + "; ".join(errors)
+        )
     ds = build_dataset(c.data, split, False)
     dl = build_dataloader(ds, model.tokenizer, c.data, False)
     count, scenes = (4576, 127) if split == "test" else (4599, 128)
@@ -96,7 +104,7 @@ def run(output, checkpoint, device, split):
                 history.append(scene in times)
                 times[scene] = stamp
             b = move_to_device(raw, model.device)
-            plan = model.plan(b, history)
+            plan = model.plan(b, history, map_root=map_root)
             stats = {"planner": score(c, b, plan.trajectory, plan.yaw)}
             stats["ref"] = score(c, b, b["trajectory"].float(), b["trajectory_yaw"].float())
             for j, rid in enumerate(raw["record_ids"]):
@@ -109,6 +117,7 @@ def run(output, checkpoint, device, split):
                     command=raw["command_types"][j],
                     source=raw["command_sources"][j],
                     active=bool(plan.active[j]),
+                    map_guided=bool(plan.map_active[j]),
                     history=history[j],
                     **{k: v[j] for k, v in stats.items()},
                 )
@@ -143,6 +152,7 @@ def run(output, checkpoint, device, split):
         scenes=len(times),
         command_source=dict(collections.Counter(r["source"] for r in rows)),
         active=sum(r["active"] for r in rows),
+        map_guided=sum(r["map_guided"] for r in rows),
         seconds=time.perf_counter() - start,
         precision=str(model.dtype),
     )
@@ -166,6 +176,7 @@ def run(output, checkpoint, device, split):
         contacts = sum(v["first"] > 0 for v in subset)
         summary["by_command"][command] = dict(
             records=len(subset),
+            map_guided=sum(r["map_guided"] for r in rows if r["command"] == command),
             contacts=contacts,
             rate=contacts / len(subset),
             ade=statistics.mean(v["ade"] for v in subset),

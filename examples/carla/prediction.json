@@ -112,6 +112,7 @@
       "speed": 5.432803630828857
     }
   ],
+  "lane_guidance_active": false,
   "motion_correction_active": true,
   "heading_hold_mps": 0.1
 }

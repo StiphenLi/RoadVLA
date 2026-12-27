@@ -2,7 +2,7 @@
 
 **Six cameras · One navigation command · A six-second trajectory**
 
-RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navigation command and the vehicle's current motion. It combines a shared SigLIP vision encoder with Qwen2.5 and a trajectory decoder trained with collision supervision on **nuScenes v1.0-trainval**.
+RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navigation command and the vehicle's current motion. It combines a shared SigLIP vision encoder with Qwen2.5 and a trajectory decoder trained with collision supervision on **nuScenes v1.0-trainval**. With a localized pose and a nuScenes map, the planner also follows connected lane centerlines through turns.
 
 [Install](#install) · [Run the example](#run-the-example) · [Prepare nuScenes](#prepare-nuscenes) · [Train](#train) · [Evaluate](#evaluate) · [Model card](docs/MODEL_CARD.md)
 
@@ -10,22 +10,24 @@ RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navi
 
 ![Six synchronized CARLA views with the predicted trajectory for a right turn](examples/carla/overview.png)
 
-At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **36.00 m forward and 9.53 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
+This CARLA example uses the cameras and motion state without a nuScenes map. At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **36.00 m forward and 9.53 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
 
 The front camera shows a red light. The prediction continues forward. This is a single open-loop prediction and illustrates a failure to stop. No controller executed this path. Use RoadVLA for research only.
 
 [Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 predicted points](examples/carla/prediction.json)
 
-## Results
+## Results with nuScenes lane guidance
 
-The six-camera network combines visual predictions with a motion forecast learned from the training split. A single checkpoint contains both branches. We selected the fusion rule on validation and then applied it unchanged to the internal test.
+The reported benchmark uses **six cameras, a navigation command, ego pose and motion, and a static nuScenes map**. One checkpoint contains the visual and motion branches. The planner uses the map to refine the directions of eligible steps while preserving the distance of each step. We selected the guidance rules on validation before scoring the test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 1.961 m | 4.718 m | 494 / 4,599 **(10.74%)** |
-| Internal test | 127 | 4,576 | 2.069 m | 4.929 m | 566 / 4,576 **(12.37%)** |
+| Validation | 128 | 4,599 | 1.839 m | 4.352 m | 432 / 4,599 **(9.39%)** |
+| Internal test | 127 | 4,576 | 1.924 m | 4.495 m | 458 / 4,576 **(10.01%)** |
 
 ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. The planner predicts an average of 28.75 m of travel, compared with 28.49 m recorded.
+
+Lane guidance applied to **1,650 of 4,576** internal test plans. The test includes 650 turns. Of these, 41 of 302 left turns (13.58%) and 39 of 348 right turns (11.21%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
 These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
@@ -74,7 +76,7 @@ python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-
 python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
 ```
 
-Open `outputs/example.png` or inspect `outputs/example.json`. See [Inference](docs/INFERENCE.md) to supply your own observations or capture another CARLA frame.
+Open `outputs/example.png` or inspect `outputs/example.json`. See [Inference](docs/INFERENCE.md) to supply localized observations with `--map-root data/nuscenes` or capture another CARLA frame.
 
 ## Prepare nuScenes
 
@@ -112,7 +114,7 @@ python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/las
 
 ## Evaluate
 
-To reproduce the reported metrics, run the benchmark on the distributed checkpoint. It scores the final trajectory and the recorded reference with identical vehicle geometry.
+To reproduce the reported metrics, run the benchmark on the distributed checkpoint with the four verified nuScenes expansion maps. It scores the final trajectory and the recorded reference with identical vehicle geometry.
 
 ```sh
 python -m scripts.benchmark_release --split val --device cuda --output outputs/release-val

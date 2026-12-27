@@ -16,6 +16,7 @@ class AdjustedPlan:
     speed: torch.Tensor
     yaw: torch.Tensor
     active: torch.Tensor
+    map_active: torch.Tensor | None = None
 
 
 @torch.inference_mode()

@@ -6,7 +6,7 @@
   "optimizer_steps": 26720,
   "dataset": "nuScenes v1.0-trainval",
   "split": "RoadVLA internal scene split",
-  "selection": "minimum validation ADE + 20 times validation contact rate",
+  "selection": "validation ADE + 20 times validation contact rate",
   "train": {
     "records": 21376,
     "scenes": 595
@@ -16,17 +16,17 @@
     "scenes": 128,
     "active": 4411,
     "planner": {
-      "ade": 1.9606451373732237,
-      "fde": 4.717688653718205,
-      "travel": 28.59916271965211,
-      "miss": 0.6429658621439444,
-      "lateral": 0.5618492216074172,
-      "longitudinal": 1.6992408298464134,
-      "contacts": 494,
-      "instants": 8772.0,
-      "step_rate": 0.03314682406332765,
-      "rate": 0.10741465535986083,
-      "score": 4.1089382445704405
+      "ade": 1.838907212533597,
+      "fde": 4.351663330136572,
+      "travel": 28.599162702648133,
+      "miss": 0.6133942161339422,
+      "lateral": 0.36795691015478055,
+      "longitudinal": 1.6897430360237298,
+      "contacts": 432,
+      "instants": 8238.0,
+      "step_rate": 0.03122788158665523,
+      "rate": 0.09393346379647749,
+      "score": 3.7175764884631466
     },
     "ref": {
       "ade": 0.0,
@@ -41,16 +41,19 @@
       "rate": 0.018047401609045444,
       "score": 0.3609480321809089
     },
+    "map_guided": 1399,
     "by_command": {
       "follow_lane": {
         "records": 867,
-        "contacts": 140,
-        "rate": 0.16147635524798154,
-        "ade": 2.65930792221836,
-        "fde": 6.503805724119783
+        "map_guided": 850,
+        "contacts": 109,
+        "rate": 0.12572087658592848,
+        "ade": 2.391169305044337,
+        "fde": 5.7325094065262645
       },
       "go_straight": {
         "records": 2519,
+        "map_guided": 0,
         "contacts": 214,
         "rate": 0.08495434696308059,
         "ade": 2.06333783958159,
@@ -58,6 +61,7 @@
       },
       "stop": {
         "records": 660,
+        "map_guided": 0,
         "contacts": 62,
         "rate": 0.09393939393939393,
         "ade": 0.04506977755254271,
@@ -65,17 +69,19 @@
       },
       "turn_left": {
         "records": 255,
-        "contacts": 34,
-        "rate": 0.13333333333333333,
-        "ade": 2.6933121137174907,
-        "fde": 6.648617546581755
+        "map_guided": 252,
+        "contacts": 15,
+        "rate": 0.058823529411764705,
+        "ade": 2.2277362114658543,
+        "fde": 5.107946009963166
       },
       "turn_right": {
         "records": 298,
-        "contacts": 44,
-        "rate": 0.1476510067114094,
-        "ade": 2.6754978460653516,
-        "fde": 6.524267888559191
+        "map_guided": 297,
+        "contacts": 32,
+        "rate": 0.10738255033557047,
+        "ade": 1.9752472414566367,
+        "fde": 4.437807103456467
       }
     },
     "command_source": {
@@ -88,17 +94,17 @@
     "scenes": 127,
     "active": 4388,
     "planner": {
-      "ade": 2.06946923371691,
-      "fde": 4.929296945121454,
-      "travel": 28.745387918082184,
-      "miss": 0.6564685314685315,
-      "lateral": 0.6462353526260505,
-      "longitudinal": 1.774767028405133,
-      "contacts": 566,
-      "instants": 9941.0,
-      "step_rate": 0.038122231304049486,
-      "rate": 0.12368881118881118,
-      "score": 4.543245457493134
+      "ade": 1.9236698804117116,
+      "fde": 4.4953412061659215,
+      "travel": 28.745387892773653,
+      "miss": 0.6156031468531469,
+      "lateral": 0.40030704120901317,
+      "longitudinal": 1.7739957245064535,
+      "contacts": 458,
+      "instants": 8759.0,
+      "step_rate": 0.03380012191091736,
+      "rate": 0.10008741258741259,
+      "score": 3.9254181321599635
     },
     "ref": {
       "ade": 0.0,
@@ -113,16 +119,19 @@
       "rate": 0.026442307692307692,
       "score": 0.5288461538461539
     },
+    "map_guided": 1650,
     "by_command": {
       "follow_lane": {
         "records": 1073,
-        "contacts": 176,
-        "rate": 0.16402609506057783,
-        "ade": 2.887919062448237,
-        "fde": 6.940227021195016
+        "map_guided": 1029,
+        "contacts": 140,
+        "rate": 0.13047530288909598,
+        "ade": 2.563561874064239,
+        "fde": 6.045197083962819
       },
       "go_straight": {
         "records": 2239,
+        "map_guided": 0,
         "contacts": 139,
         "rate": 0.062081286288521664,
         "ade": 2.0177535439619745,
@@ -130,6 +139,7 @@
       },
       "stop": {
         "records": 614,
+        "map_guided": 0,
         "contacts": 99,
         "rate": 0.16123778501628663,
         "ade": 0.04444541782868837,
@@ -137,17 +147,19 @@
       },
       "turn_left": {
         "records": 302,
-        "contacts": 69,
-        "rate": 0.22847682119205298,
-        "ade": 2.791543184477367,
-        "fde": 6.723289636093259
+        "map_guided": 282,
+        "contacts": 41,
+        "rate": 0.1357615894039735,
+        "ade": 2.3371163002209157,
+        "fde": 5.310889087864105
       },
       "turn_right": {
         "records": 348,
-        "contacts": 83,
-        "rate": 0.23850574712643677,
-        "ade": 2.824909041068335,
-        "fde": 6.72553793747706
+        "map_guided": 339,
+        "contacts": 39,
+        "rate": 0.11206896551724138,
+        "ade": 2.3021916314616973,
+        "fde": 5.004648933899
       }
     },
     "command_source": {
@@ -161,5 +173,19 @@
     "parameters": 18136,
     "blend_weight": 0.65,
     "fit_records": 20781
+  },
+  "lane_guidance": {
+    "source": "nuScenes map expansion 1.3",
+    "pose": "current global XY and heading",
+    "sampling_meters": 0.5,
+    "commands": [
+      "follow_lane",
+      "turn_left",
+      "turn_right"
+    ],
+    "turn_weight": 0.85,
+    "follow_lane_weight": 0.35,
+    "curved_lane_weight": 0.75,
+    "bend_threshold_radians": 0.12
   }
 }
