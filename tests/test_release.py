@@ -162,6 +162,34 @@ class TestExample(unittest.TestCase):
         for split in ["validation", "test"]:
             section = metrics[split]
             groups_by_command = section["by_command"]
+            effect = section["cruise_refinement"]["paired_effect"]
+            deltas = effect["candidate_minus_control"]
+            self.assertAlmostEqual(
+                deltas["contact_rate"]["difference"] * section["records"],
+                effect["contacts_introduced"] - effect["contacts_removed"],
+            )
+            self.assertAlmostEqual(
+                deltas["score"]["difference"],
+                deltas["ade_m"]["difference"] + 20 * deltas["contact_rate"]["difference"],
+            )
+            paired = effect["by_command"]
+            for field in ("contacts_removed", "contacts_introduced"):
+                self.assertEqual(sum(g[field] for g in paired.values()), effect[field])
+            self.assertAlmostEqual(
+                sum(g["misses_introduced"] - g["misses_removed"] for g in paired.values()),
+                deltas["miss"]["difference"] * section["records"],
+            )
+            horizon = section["full_horizon"]
+            self.assertTrue(0 < horizon["records"] <= section["records"])
+            self.assertEqual([r["second"] for r in horizon["timeline"]], list(range(1, 7)))
+            for source, field in (
+                ("planner", "plan_contacts_by_time"),
+                ("ref", "ref_contacts_by_time"),
+            ):
+                counts = [r[field] for r in horizon["timeline"]]
+                self.assertEqual(counts, sorted(counts))
+                self.assertTrue(0 <= counts[0] <= counts[-1] <= section[source]["contacts"])
+                self.assertLessEqual(counts[-1], horizon["records"])
             self.assertEqual(len(section["profile_counts"]), 5)
             self.assertEqual(
                 sum(section["profile_counts"]) + groups_by_command["stop"]["records"],

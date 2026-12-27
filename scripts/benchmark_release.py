@@ -65,6 +65,36 @@ def score(c, b, xy, yaw):
     return [dict(zip(names, row, strict=True)) for row in mat.cpu().tolist()]
 
 
+def position_errors_at_seconds(plan, target):
+    """Position errors at 1, 2, ... 6 s for twelve half-second waypoints."""
+    if plan.shape != target.shape or plan.ndim != 3 or plan.shape[1:] != (12, 2):
+        raise ValueError("Expected matching six-second plans and references")
+    return (plan[:, 1::2].double() - target[:, 1::2].double()).norm(dim=-1).cpu().tolist()
+
+
+def full_horizon_report(rows, substeps):
+    """Use one fixed set of fully observed examples for every time point."""
+    ticks = 12 * substeps
+    full = [
+        row for row in rows if row["planner"]["covered"] == ticks and row["ref"]["covered"] == ticks
+    ]
+    timeline = []
+    if full:
+        for second in range(1, 7):
+            end = second * 2 * substeps
+            errors = [row["position_errors_m"][second - 1] for row in full]
+            timeline.append(
+                {
+                    "second": second,
+                    "mean_error_m": statistics.mean(errors),
+                    "median_error_m": statistics.median(errors),
+                    "plan_contacts_by_time": sum(0 < r["planner"]["first"] <= end for r in full),
+                    "ref_contacts_by_time": sum(0 < r["ref"]["first"] <= end for r in full),
+                }
+            )
+    return {"records": len(full), "timeline": timeline}
+
+
 def paired_contacts(rows, *, tick_seconds: float):
     """Compare contact flags per observation, regardless of actor or contact time."""
     planned = [r for r in rows if r["planner"]["first"] > 0]
@@ -78,7 +108,8 @@ def paired_contacts(rows, *, tick_seconds: float):
         "scenes_with_plan_contact": len({r["scene"] for r in planned}),
         "median_first_plan_contact_s": (
             statistics.median(r["planner"]["first"] for r in planned) * tick_seconds
-            if planned else None
+            if planned
+            else None
         ),
     }
 
@@ -136,12 +167,16 @@ def run(output, checkpoint, device, split):
             plan = model.plan(b, history, recent=recent, map_root=map_root)
             stats = {"planner": score(c, b, plan.trajectory, plan.yaw)}
             stats["ref"] = score(c, b, b["trajectory"].float(), b["trajectory_yaw"].float())
+            errors_at_seconds = position_errors_at_seconds(plan.trajectory, b["trajectory"])
             for j, rid in enumerate(raw["record_ids"]):
                 if rid in ids:
                     raise ValueError("duplicate ID")
                 ids.add(rid)
                 r = dict(
                     id=rid,
+                    position_errors_m=errors_at_seconds[j]
+                    if (stats["planner"][j]["covered"] == 12 * c.training.loss.collision_substeps)
+                    else None,
                     scene=raw["metadata"][j]["scene_token"],
                     command=raw["command_types"][j],
                     source=raw["command_sources"][j],
@@ -183,6 +218,7 @@ def run(output, checkpoint, device, split):
         manifest_sha256=digest(resolve_project_path(getattr(c.data, split + "_manifest"))),
         records=len(rows),
         scenes=len(times),
+        full_horizon=full_horizon_report(rows, c.training.loss.collision_substeps),
         command_source=dict(collections.Counter(r["source"] for r in rows)),
         active=sum(r["active"] for r in rows),
         profile_counts=[sum(r["profile_index"] == i for r in rows) for i in range(5)],

@@ -132,11 +132,13 @@ The [output JSON](../examples/carla/plan.json) contains timestamped positions, y
 
 ## Motion behavior
 
-Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the planner combines a visual proposal with a learned motion prior. The reference path for non-stop commands uses 35% visual and 65% motion. The final plan uses the [selected speed profile](ARCHITECTURE.md#speed-profile-selection).
+Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the planner combines a visual proposal with a learned motion prior. The reference path for non-stop commands uses 35% visual and 65% motion. The planner starts from the [selected speed profile](ARCHITECTURE.md#speed-profile-selection).
 
 When available, `recent_motion` refines the planner's speed and turn rate. The visual network still sees the original `ego_state`. The planner falls back to that state if recent measurements are missing. An explicit command-line override for speed, acceleration or yaw rate disables the entire optional estimate. Without history the estimate is ignored.
 
 After speed selection and any lane guidance, the planner [aligns the route](ARCHITECTURE.md#heading-alignment) with the measured direction of travel. The optional `course_offset_rad` is the direction of travel relative to the vehicle heading, positive to the left in [−π, π]. Use zero or omit it if unknown. The nuScenes exporter estimates it from four recent camera intervals. The planner ignores the offset at speeds up to 1 m/s and preserves every interval distance during alignment.
+
+For `go_straight` and `follow_lane`, supplying `recent_motion.acceleration_mps2` with valid history enables [cruise refinement](ARCHITECTURE.md#cruise-refinement). Speed changes require agreement on the sign of acceleration. Straight plans also reduce small heading deviations late in the horizon. The reported profile index identifies the selected candidate before refinement. Read the final waypoint speeds for the actual plan.
 
 For `stop`, a measured speed below 0.15 m/s with history keeps the vehicle at the origin. A moving vehicle brakes in a straight line and stays at its stopping point. Without history, the planner keeps only nondecreasing forward displacement from the visual path. A red light alone does not change the command. These rules do not enforce traffic laws.
 

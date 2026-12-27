@@ -7,6 +7,7 @@ import torch
 
 from dataset.cameras import NUSCENES_CAMERAS
 from models.checkpoint import load_checkpoint
+from models.cruise import refine_cruise
 from models.heading import align_heading
 from models.motion_prior import COMMANDS, _motion_state, refine_plan
 from models.progress import choose_progress
@@ -65,6 +66,7 @@ def plan_trajectory(
         path = guide_plan(path, pose, commands, locations, map_root)
     if progress is not None:
         path = align_heading(path, motion, commands, recent)
+        path = refine_cruise(path, motion, state, commands, recent, speed_limit=speed_limit)
     return path
 
 

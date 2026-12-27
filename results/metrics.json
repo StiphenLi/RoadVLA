@@ -16,28 +16,28 @@
     "scenes": 128,
     "active": 4489,
     "planner": {
-      "ade": 1.734240337362075,
-      "fde": 4.188873435107515,
-      "travel": 28.75437178902768,
-      "miss": 0.6029571646010002,
-      "lateral": 0.34860156422136923,
-      "longitudinal": 1.5947386521370068,
-      "contacts": 371,
-      "instants": 7461.0,
-      "step_rate": 0.028209129784472247,
-      "rate": 0.0806697108066971,
-      "score": 3.3476345534960172
+      "ade": 1.717307492160146,
+      "fde": 4.143343326155769,
+      "travel": 28.80254061158364,
+      "miss": 0.5975212002609263,
+      "lateral": 0.34865900662835425,
+      "longitudinal": 1.578315388271707,
+      "contacts": 365,
+      "instants": 7401.0,
+      "step_rate": 0.027986419972721343,
+      "rate": 0.07936507936507936,
+      "score": 3.3046090794617333
     },
     "ref": {
       "ade": 0.0,
       "fde": 0.0,
-      "travel": 28.77087400926851,
+      "travel": 28.770874009268507,
       "miss": 0.0,
       "lateral": 0.0,
       "longitudinal": 0.0,
       "contacts": 83,
       "instants": 3596.0,
-      "step_rate": 0.013771399893382932,
+      "step_rate": 0.013771399893382934,
       "rate": 0.018047401609045444,
       "score": 0.3609480321809089
     },
@@ -46,32 +46,32 @@
       "follow_lane": {
         "records": 867,
         "map_guided": 850,
-        "contacts": 77,
-        "rate": 0.08881199538638986,
-        "ade": 2.221279492118367,
-        "fde": 5.42852269164625,
+        "contacts": 74,
+        "rate": 0.0853517877739331,
+        "ade": 2.2094586535411724,
+        "fde": 5.39644757866636,
         "paired_contacts": {
-          "plan_only": 77,
+          "plan_only": 74,
           "both": 0,
           "reference_only": 3,
-          "neither": 787,
+          "neither": 790,
           "scenes_with_plan_contact": 30,
-          "median_first_plan_contact_s": 4.4
+          "median_first_plan_contact_s": 4.3500000000000005
         }
       },
       "go_straight": {
         "records": 2519,
         "map_guided": 0,
-        "contacts": 192,
-        "rate": 0.07622072250893211,
-        "ade": 1.9665184238087792,
-        "fde": 4.749574541583074,
+        "contacts": 189,
+        "rate": 0.07502977371973005,
+        "ade": 1.9396722594430613,
+        "fde": 4.677488853565797,
         "paired_contacts": {
-          "plan_only": 174,
+          "plan_only": 171,
           "both": 18,
           "reference_only": 1,
-          "neither": 2326,
-          "scenes_with_plan_contact": 50,
+          "neither": 2329,
+          "scenes_with_plan_contact": 51,
           "median_first_plan_contact_s": 4.5
         }
       },
@@ -81,7 +81,7 @@
         "contacts": 61,
         "rate": 0.09242424242424242,
         "ade": 0.028973035166016577,
-        "fde": 0.0760484911596447,
+        "fde": 0.07604849115964471,
         "paired_contacts": {
           "plan_only": 0,
           "both": 61,
@@ -142,7 +142,7 @@
       "mean_first_segment_direction_error_degrees": 0.29990690496051825,
       "max_interval_length_change_m": 4.76837158203125e-06,
       "paired_effect": {
-        "control": "same planner without heading alignment",
+        "control": "no heading alignment, cruise refinement disabled in both arms",
         "contacts_removed": 35,
         "contacts_introduced": 4,
         "scene_bootstrap_draws": 10000,
@@ -160,6 +160,159 @@
           0.0009794275457975531
         ]
       }
+    },
+    "full_horizon": {
+      "records": 3431,
+      "timeline": [
+        {
+          "second": 1,
+          "mean_error_m": 0.18501196976416204,
+          "median_error_m": 0.1430191354434856,
+          "plan_contacts_by_time": 57,
+          "ref_contacts_by_time": 57
+        },
+        {
+          "second": 2,
+          "mean_error_m": 0.6149014932880632,
+          "median_error_m": 0.48023715640583003,
+          "plan_contacts_by_time": 61,
+          "ref_contacts_by_time": 59
+        },
+        {
+          "second": 3,
+          "mean_error_m": 1.2871211655550154,
+          "median_error_m": 0.9733890586316821,
+          "plan_contacts_by_time": 74,
+          "ref_contacts_by_time": 61
+        },
+        {
+          "second": 4,
+          "mean_error_m": 2.183939165681649,
+          "median_error_m": 1.6362951267594912,
+          "plan_contacts_by_time": 124,
+          "ref_contacts_by_time": 63
+        },
+        {
+          "second": 5,
+          "mean_error_m": 3.2700760650523972,
+          "median_error_m": 2.3958843812801613,
+          "plan_contacts_by_time": 216,
+          "ref_contacts_by_time": 65
+        },
+        {
+          "second": 6,
+          "mean_error_m": 4.53270178990649,
+          "median_error_m": 3.354936652414974,
+          "plan_contacts_by_time": 299,
+          "ref_contacts_by_time": 67
+        }
+      ]
+    },
+    "cruise_refinement": {
+      "plans_changed": 3132,
+      "paired_effect": {
+        "control": "same planner before cruise refinement",
+        "inputs": "fixed visual outputs",
+        "contacts_removed": 12,
+        "contacts_introduced": 6,
+        "scene_bootstrap_draws": 10000,
+        "seed": 42,
+        "candidate_minus_control": {
+          "ade_m": {
+            "difference": -0.01692278502915224,
+            "ci95": [
+              -0.028385512241279116,
+              -0.006061448354699397
+            ]
+          },
+          "fde_m": {
+            "difference": -0.04550948065771817,
+            "ci95": [
+              -0.07945408271607493,
+              -0.013316615582060213
+            ]
+          },
+          "contact_rate": {
+            "difference": -0.001304631441617743,
+            "ci95": [
+              -0.0034828036569438396,
+              0.00065359477124183
+            ]
+          },
+          "score": {
+            "difference": -0.0430154138615071,
+            "ci95": [
+              -0.0921482401389657,
+              0.00221422604692211
+            ]
+          },
+          "miss": {
+            "difference": -0.005218525766470972,
+            "ci95": [
+              -0.0108837614279495,
+              0.0004348771472059143
+            ]
+          },
+          "step_rate": {
+            "difference": -0.00022270981175090773,
+            "ci95": [
+              -0.0006834539645665986,
+              0.00016101984682948431
+            ]
+          }
+        },
+        "by_command": {
+          "follow_lane": {
+            "records": 867,
+            "contacts_removed": 3,
+            "contacts_introduced": 0,
+            "misses_removed": 26,
+            "misses_introduced": 13
+          },
+          "go_straight": {
+            "records": 2519,
+            "contacts_removed": 9,
+            "contacts_introduced": 6,
+            "misses_removed": 65,
+            "misses_introduced": 54
+          },
+          "stop": {
+            "records": 660,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          },
+          "turn_left": {
+            "records": 255,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          },
+          "turn_right": {
+            "records": 298,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          }
+        }
+      }
+    },
+    "manifest_sha256": "d403adaa3a5d925396393647d3209de7ca2bdc8f654763654bfed160fcf37293",
+    "replay_check": {
+      "benchmark_inputs": "six camera images",
+      "compared_to": "cached visual outputs",
+      "max_abs_coordinate_difference_m": 0.06947708129882812,
+      "records_with_differences": {
+        "ade": 36,
+        "fde": 36,
+        "miss": 1,
+        "first": 0,
+        "hits": 0,
+        "covered": 0
+      }
     }
   },
   "test": {
@@ -167,28 +320,28 @@
     "scenes": 127,
     "active": 4464,
     "planner": {
-      "ade": 1.7797626123896066,
-      "fde": 4.2008204425259565,
-      "travel": 28.77395224032746,
-      "miss": 0.597465034965035,
-      "lateral": 0.37010677089252675,
-      "longitudinal": 1.6440019267219,
-      "contacts": 419,
-      "instants": 8296.0,
-      "step_rate": 0.032015293734043736,
-      "rate": 0.09156468531468531,
-      "score": 3.611056318683313
+      "ade": 1.7784134667591995,
+      "fde": 4.196431966650468,
+      "travel": 28.778243564936687,
+      "miss": 0.603583916083916,
+      "lateral": 0.36913819603160225,
+      "longitudinal": 1.643303273444594,
+      "contacts": 416,
+      "instants": 8304.0,
+      "step_rate": 0.03204033655738201,
+      "rate": 0.09090909090909091,
+      "score": 3.596595284941018
     },
     "ref": {
       "ade": 0.0,
       "fde": 0.0,
-      "travel": 28.493881823171783,
+      "travel": 28.493881823171787,
       "miss": 0.0,
       "lateral": 0.0,
       "longitudinal": 0.0,
       "contacts": 121,
       "instants": 4788.0,
-      "step_rate": 0.01901733525313071,
+      "step_rate": 0.019017335253130707,
       "rate": 0.026442307692307692,
       "score": 0.5288461538461539
     },
@@ -197,15 +350,15 @@
       "follow_lane": {
         "records": 1073,
         "map_guided": 1029,
-        "contacts": 135,
-        "rate": 0.12581547064305684,
-        "ade": 2.429658023808898,
-        "fde": 5.840750435462702,
+        "contacts": 133,
+        "rate": 0.1239515377446412,
+        "ade": 2.4228704041920306,
+        "fde": 5.818710632052859,
         "paired_contacts": {
-          "plan_only": 127,
+          "plan_only": 125,
           "both": 8,
           "reference_only": 3,
-          "neither": 935,
+          "neither": 937,
           "scenes_with_plan_contact": 30,
           "median_first_plan_contact_s": 4.4
         }
@@ -213,15 +366,15 @@
       "go_straight": {
         "records": 2239,
         "map_guided": 0,
-        "contacts": 123,
-        "rate": 0.05493523894595802,
-        "ade": 1.854853340306882,
-        "fde": 4.371031865008365,
+        "contacts": 122,
+        "rate": 0.05448861098704779,
+        "ade": 1.8553488407285685,
+        "fde": 4.37262500634491,
         "paired_contacts": {
-          "plan_only": 119,
+          "plan_only": 118,
           "both": 4,
           "reference_only": 8,
-          "neither": 2108,
+          "neither": 2109,
           "scenes_with_plan_contact": 45,
           "median_first_plan_contact_s": 4.6000000000000005
         }
@@ -293,7 +446,7 @@
       "mean_first_segment_direction_error_degrees": 0.40526813757659014,
       "max_interval_length_change_m": 4.291534423828125e-06,
       "paired_effect": {
-        "control": "same planner without heading alignment",
+        "control": "no heading alignment, cruise refinement disabled in both arms",
         "contacts_removed": 24,
         "contacts_introduced": 10,
         "scene_bootstrap_draws": 10000,
@@ -310,6 +463,159 @@
           -0.008483548500637855,
           0.0012464261699240279
         ]
+      }
+    },
+    "full_horizon": {
+      "records": 3418,
+      "timeline": [
+        {
+          "second": 1,
+          "mean_error_m": 0.2146738616139609,
+          "median_error_m": 0.16908102341015024,
+          "plan_contacts_by_time": 71,
+          "ref_contacts_by_time": 72
+        },
+        {
+          "second": 2,
+          "mean_error_m": 0.6900585067019321,
+          "median_error_m": 0.534026646846971,
+          "plan_contacts_by_time": 85,
+          "ref_contacts_by_time": 77
+        },
+        {
+          "second": 3,
+          "mean_error_m": 1.3962301706228488,
+          "median_error_m": 1.052477298377572,
+          "plan_contacts_by_time": 103,
+          "ref_contacts_by_time": 81
+        },
+        {
+          "second": 4,
+          "mean_error_m": 2.2991293531231944,
+          "median_error_m": 1.704602189679108,
+          "plan_contacts_by_time": 172,
+          "ref_contacts_by_time": 85
+        },
+        {
+          "second": 5,
+          "mean_error_m": 3.372293358244515,
+          "median_error_m": 2.48525513268501,
+          "plan_contacts_by_time": 245,
+          "ref_contacts_by_time": 89
+        },
+        {
+          "second": 6,
+          "mean_error_m": 4.610389124049973,
+          "median_error_m": 3.427412055083101,
+          "plan_contacts_by_time": 343,
+          "ref_contacts_by_time": 95
+        }
+      ]
+    },
+    "cruise_refinement": {
+      "plans_changed": 3070,
+      "paired_effect": {
+        "control": "same planner before cruise refinement",
+        "inputs": "fixed visual outputs",
+        "contacts_removed": 12,
+        "contacts_introduced": 9,
+        "scene_bootstrap_draws": 10000,
+        "seed": 42,
+        "candidate_minus_control": {
+          "ade_m": {
+            "difference": -0.0013506925799981592,
+            "ci95": [
+              -0.01290920997608533,
+              0.00974522569808044
+            ]
+          },
+          "fde_m": {
+            "difference": -0.004392583498127199,
+            "ci95": [
+              -0.03656450531897991,
+              0.026992683492797556
+            ]
+          },
+          "contact_rate": {
+            "difference": -0.0006555944055944056,
+            "ci95": [
+              -0.0032772737490279003,
+              0.0017471158958723848
+            ]
+          },
+          "score": {
+            "difference": -0.014462580691886271,
+            "ci95": [
+              -0.06882931575729416,
+              0.03531505381813029
+            ]
+          },
+          "miss": {
+            "difference": 0.006118881118881119,
+            "ci95": [
+              0.0002189609212054651,
+              0.012213807068728932
+            ]
+          },
+          "step_rate": {
+            "difference": 2.504282333827787e-05,
+            "ci95": [
+              -0.0002514025966406945,
+              0.00030577265485128783
+            ]
+          }
+        },
+        "by_command": {
+          "follow_lane": {
+            "records": 1073,
+            "contacts_removed": 4,
+            "contacts_introduced": 2,
+            "misses_removed": 25,
+            "misses_introduced": 24
+          },
+          "go_straight": {
+            "records": 2239,
+            "contacts_removed": 8,
+            "contacts_introduced": 7,
+            "misses_removed": 48,
+            "misses_introduced": 77
+          },
+          "stop": {
+            "records": 614,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          },
+          "turn_left": {
+            "records": 302,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          },
+          "turn_right": {
+            "records": 348,
+            "contacts_removed": 0,
+            "contacts_introduced": 0,
+            "misses_removed": 0,
+            "misses_introduced": 0
+          }
+        }
+      }
+    },
+    "manifest_sha256": "f9ad9f05710111dcdec0b254586e5cc4743f4e1f8e808b37b5d6dbd8cb3bf4e4",
+    "replay_check": {
+      "benchmark_inputs": "six camera images",
+      "compared_to": "cached visual outputs",
+      "max_abs_coordinate_difference_m": 0.034881591796875,
+      "records_with_differences": {
+        "ade": 16,
+        "fde": 16,
+        "miss": 0,
+        "first": 0,
+        "hits": 0,
+        "covered": 0
       }
     }
   },
@@ -376,5 +682,24 @@
       1,
       3
     ]
+  },
+  "cruise_refinement": {
+    "commands": [
+      "go_straight",
+      "follow_lane"
+    ],
+    "minimum_speed_mps": 2,
+    "full_speed_mps": 6,
+    "acceleration_bounds_mps2": [
+      -3,
+      2
+    ],
+    "max_trend_seconds": 0.5,
+    "straight_heading_ramp_seconds": [
+      1.5,
+      3.5
+    ],
+    "straight_heading_fraction": 0.75,
+    "straight_heading_input_limit_rad": 0.05
   }
 }

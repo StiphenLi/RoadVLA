@@ -13,8 +13,8 @@ Read `metrics.json` for the summary and keep the per-example `paired.jsonl` loca
 
 | Split | ADE (m) ↓ | FDE (m) ↓ | Contacts ↓ | Contact rate ↓ | Score ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 1.734 | 4.189 | 371 / 4,599 | 8.07% | 3.348 |
-| Internal test | 1.780 | 4.201 | 419 / 4,576 | 9.16% | 3.611 |
+| Validation | 1.717 | 4.143 | 365 / 4,599 | 7.94% | 3.305 |
+| Internal test | 1.778 | 4.196 | 416 / 4,576 | 9.09% | 3.597 |
 
 The training split contains 595 scenes. Validation uses 128 other scenes and the internal test has 127. The release was chosen by validation ADE + 20 × contact rate, with the rate expressed as a fraction. Internal test data has been used in past development cycles. This evaluation is a development benchmark. All 30,551 examples receive commands inferred from the recorded maneuver (`trajectory_oracle`). Results measure conditional imitation on a project-specific split of nuScenes trainval.
 
@@ -30,21 +30,43 @@ The [progress planner](ARCHITECTURE.md#speed-profile-selection) selected a profi
 
 ### Static map inputs
 
-The release benchmark uses current localization, the current region and static lane geometry after speed profile selection. Lane guidance ran on 1,399 of 4,599 validation records and 1,649 of 4,576 internal test records. Straight and stop commands bypass map matching. After map matching, [heading alignment](ARCHITECTURE.md#heading-alignment) connects moving plans to the observed direction of travel. Stops and examples without history bypass alignment. A map match steers the planned displacements toward a connected route while preserving their lengths. The largest absolute change in one half-second travel distance over all test examples was below 0.00001 m, attributable to floating-point rounding.
+The release benchmark uses current localization, the current region and static lane geometry after speed profile selection. Lane guidance ran on 1,399 of 4,599 validation records and 1,649 of 4,576 internal test records. Straight and stop commands bypass map matching. After map matching, [heading alignment](ARCHITECTURE.md#heading-alignment) connects moving plans to the observed direction of travel. Stops and examples without history bypass alignment. A map match steers the planned displacements toward a connected route while preserving their lengths. Alignment alone changed each half-second travel distance by less than 0.00001 m in the internal test. The subsequent [cruise refinement](ARCHITECTURE.md#cruise-refinement) can change both distance and direction.
 
-The measured run reused cached six-camera network outputs for all observations. The visual model and its inputs were unchanged. We extracted central front-view SigLIP features from the same keyframes and recomputed motion, progress selection, lane guidance and heading alignment with settings fixed on validation. A direct forward pass on eight validation records reproduced the cached evaluation exactly. The public benchmark recomputes the complete plans directly from the six images. No raw observations or feature caches are distributed.
+The main results come from running the full benchmark on all six images per observation. For [paired comparisons](#effect-of-cruise-refinement) we held the cached network outputs fixed and recomputed all subsequent planning steps. We checked the two calculations observation by observation.
+
+| Split | Different ADE | Largest coordinate difference | Changed 2 m endpoint flags | Changed contact flags |
+|---|---:|---:|---:|---:|
+| Validation | 36 / 4,599 | 0.0695 m | 1 | 0 |
+| Internal test | 16 / 4,576 | 0.0349 m | 0 | 0 |
+
+Coverage, first contact tick and number of sampled instants with contact agreed for every observation on both splits. Only aggregate statistics are distributed.
+
+### Error over time
+
+A six-second endpoint error requires a full six-second observation. For this diagnostic, we keep the same 3,418 internal test observations with all 60 sample times covered. The last two columns count observations with at least one contact **by** the stated time. Mean and median measure displacement error **at** that time.
+
+| Horizon | Mean error (m) | Median error (m) | Plan contacts | Recorded contacts |
+|---|---:|---:|---:|---:|
+| 1 s | 0.215 | 0.169 | 71 | 72 |
+| 2 s | 0.690 | 0.534 | 85 | 77 |
+| 3 s | 1.396 | 1.052 | 103 | 81 |
+| 4 s | 2.299 | 1.705 | 172 | 85 |
+| 5 s | 3.372 | 2.485 | 245 | 89 |
+| 6 s | 4.610 | 3.427 | 343 | 95 |
+
+Of the 343 plans with contact in this subset, 171 first register contact after 4 s. The primary FDE uses the final valid waypoint for **all** test observations, including shorter windows. That difference in coverage explains why it differs from the six-second mean here. The benchmark writes `full_horizon.timeline` in `metrics.json` and `position_errors_m` in each local row of `paired.jsonl`. Incomplete windows have a null error series and still contribute to the main score.
 
 ### Internal test by command
 
 | Command | Examples | Map guided | Contacts | Rate | ADE (m) | FDE (m) |
 |---|---:|---:|---:|---:|---:|---:|
-| Go straight | 2,239 | 0 | 123 | 5.49% | 1.855 | 4.371 |
-| Follow lane | 1,073 | 1,029 | 135 | 12.58% | 2.430 | 5.841 |
+| Go straight | 2,239 | 0 | 122 | 5.45% | 1.855 | 4.373 |
+| Follow lane | 1,073 | 1,029 | 133 | 12.40% | 2.423 | 5.819 |
 | Stop | 614 | 0 | 94 | 15.31% | 0.028 | 0.055 |
 | Turn right | 348 | 338 | 30 | 8.62% | 2.072 | 4.659 |
 | Turn left | 302 | 282 | 37 | 12.25% | 2.138 | 5.013 |
 
-Among the 650 turns, 67 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.20% across test examples. Planned travel averages 28.77 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
+Among the 650 turns, 67 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.20% across test examples. Planned travel averages 28.78 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
 
 ### Paired contact analysis
 
@@ -52,22 +74,44 @@ For each observation, the benchmark checks the plan and recorded motion separate
 
 | Command | Plan only | Both | Recorded only | Neither | Scenes with plan contact | Median first plan contact |
 |---|---:|---:|---:|---:|---:|---:|
-| Go straight | 119 | 4 | 8 | 2,108 | 45 | 4.60 s |
-| Follow lane | 127 | 8 | 3 | 935 | 30 | 4.40 s |
+| Go straight | 118 | 4 | 8 | 2,109 | 45 | 4.60 s |
+| Follow lane | 125 | 8 | 3 | 937 | 30 | 4.40 s |
 | Stop | 6 | 88 | 1 | 519 | 5 | 0.10 s |
 | Turn right | 30 | 0 | 0 | 318 | 9 | 5.15 s |
 | Turn left | 28 | 9 | 0 | 265 | 11 | 2.50 s |
-| **Total** | **310** | **109** | **12** | **4,145** | — | — |
+| **Total** | **307** | **109** | **12** | **4,148** | — | — |
 
 The 94 stop contacts come from five scenes with overlapping windows. In 88 cases the recorded path also triggers the geometry check. Inspect the starting geometry and annotations before attributing stop contacts to the planner. The first sampled instant is 0.10 s.
 
-Lane following and going straight account for 246 of 310 plan-only contacts on internal test and 251 of 292 on validation. These groups warrant inspection of speed and lateral position late in the six-second horizon. The diagnostic cannot establish fault or avoidability. All 419 internal test plans with contact count toward the main score.
+Lane following and going straight account for 243 of 307 plan-only contacts on internal test and 245 of 286 on validation. These groups warrant inspection of speed and lateral position late in the six-second horizon. The diagnostic cannot establish fault or avoidability. All 416 internal test plans with contact count toward the main score.
 
 The benchmark writes these fields in `by_command.<command>.paired_contacts` in `metrics.json`. A missing median is stored as `null` when no plan has contact. Scenes may contribute to several commands. See the [published aggregates](../results/metrics.json) for both splits.
 
+### Compare two runs
+
+To compare two completed validation benchmarks, pass the baseline directory first and the candidate second. Each directory must contain its own `metrics.json` and `paired.jsonl`.
+
+```sh
+python -m scripts.compare_benchmarks outputs/control-val outputs/candidate-val
+```
+
+The command matches observation IDs, checks the split, manifest, scene, command and reference contact data, and prints aggregate JSON. Keep the scoring configuration and input policy fixed. Check the reported counts of contacts removed and introduced alongside the net change. The `by_command` table also counts cases crossing the 2 m endpoint threshold in each direction. Zero net change can hide different failures.
+
+All differences are **candidate minus baseline**. Smaller values are better for these six metrics. Rates are fractions. For instance, a difference of −0.002 represents a drop of 0.2 percentage points. The 95% intervals resample entire scenes in pairs, with 10,000 draws and seed 42. An interval containing zero is compatible with no change. Repeatedly choosing settings on the same data can bias the comparison.
+
+### Effect of cruise refinement
+
+We compared the same plans immediately before and after [cruise refinement](ARCHITECTURE.md#cruise-refinement), keeping the checkpoint, commands, maps and scoring inputs fixed. We chose the settings on validation, where ADE fell by 1.69 cm, FDE fell by 4.55 cm and the selection score fell from 3.348 to 3.305. The step removed 12 validation contacts and introduced six.
+
+On internal test, 12 plans lost a contact flag and nine gained one. ADE fell by 1.4 mm and FDE by 4.4 mm. The 95% paired scene bootstrap intervals for the changes were −1.29 to +0.97 cm for ADE, −3.66 to +2.70 cm for FDE and −0.33 to +0.17 percentage points for contact rate. All include zero. The test results offer limited evidence that the small gains will generalize.
+
+The endpoint error exceeded 2 m on **2,762 of 4,576** test plans (60.36%), up from 2,734 (59.75%). The paired 95% interval for the increase was +0.02 to +1.22 percentage points. For straight commands, 77 additional plans exceeded 2 m and 48 moved back within the threshold. For lane following, 24 exceeded it and 25 moved back within it. Turns and stops were unchanged.
+
+The mean fraction of covered instants with contact rose from 3.2015% to 3.2040% (8,296 to 8,304 flagged instants in total). Selection optimizes mean displacement and the fraction of plans with any contact. It does not directly optimize either of these two measures.
+
 ### Effect of heading alignment
 
-We scored the same routes with and without heading alignment. Network outputs, speed choices, maps, masks and obstacle geometry stayed fixed. Across 4,576 internal test examples, alignment removed 24 contacts and introduced 10. The net reduction was 14 plans, with six fewer contacts in lane following, four fewer for straight commands and four fewer on right turns. Left turns and stops had the same contact counts. The mean final error on left turns increased slightly from 5.008 to 5.013 m.
+For this separate comparison, we disabled cruise refinement in both runs. We scored the same routes with and without heading alignment. Network outputs, speed choices, maps, masks and obstacle geometry stayed fixed. Across 4,576 internal test examples, alignment removed 24 contacts and introduced 10. The net reduction was 14 plans, with six fewer contacts in lane following, four fewer for straight commands and four fewer on right turns. Left turns and stops had the same contact counts. The mean final error on left turns increased slightly from 5.008 to 5.013 m.
 
 For the 3,604 test examples with an active speed profile and measured speed above 1 m/s, we compared the first segment direction with the recorded displacement from the ego origin. Mean absolute angular error fell from 1.202° to 0.405°. This diagnostic uses the shortest angle on the circle. The main results above include every example.
 
@@ -79,14 +123,14 @@ All 4,576 internal test examples had annotation coverage for at least part of th
 
 The benchmark above uses no stop lines. To test the [optional constraint](INFERENCE.md#stop-at-a-supplied-line), we placed a hypothetical line 16 m along every validation plan with a speed history. This checks the planner's response to a supplied distance. It does not test recognition of signals or the location of real stop lines.
 
-Of the 4,599 validation examples, 128 were first observations without history. For the other 4,471, we applied `plan_for_stop_line` to the mapped plan using the same current speed estimate as the planner. The 16 m limit leaves 12.758 m after subtracting a 2.242 m footprint radius and a 1 m buffer.
+Of the 4,599 validation examples, 128 were first observations without history. For the other 4,471, we applied `plan_for_stop_line` to the mapped plan from the cached replay using the same current speed estimate as the planner. The 16 m limit leaves 12.758 m after subtracting a 2.242 m footprint radius and a 1 m buffer.
 
 | Outcome | Examples |
 |---|---:|
 | Rejected because stopping would require more than 5 m/s² | 189 |
 | Accepted | 4,282 |
-| Accepted plans with adjusted timing | 3,332 |
-| Accepted plans exceeding the travel budget before adjustment | 3,276 |
+| Accepted plans with adjusted timing | 3,327 |
+| Accepted plans exceeding the travel budget before adjustment | 3,265 |
 | Accepted plans exceeding it after adjustment | 0 |
 
 Travel is the sum of all 12 segment lengths from the ego origin, with a numerical tolerance of 0.00001 m. Braking can begin within the horizon even when an unconstrained plan has enough room for its first six seconds. Real-world stopping performance and changes in obstacle contact rates cannot be inferred from this check.

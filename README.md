@@ -32,18 +32,20 @@ This experiment isolates the moving obstacle. The track is an external input and
 
 ## Results on nuScenes trainval
 
-The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. The planner aligns the first segments with measured motion while preserving the selected speed profile. We selected the planning rules on validation before scoring the internal test split.
+The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. The planner aligns the first segments with measured motion. For straight driving and lane following, it also adjusts speed when recent and keyframe acceleration agree in sign. We selected the planning rules on validation before scoring the internal test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 1.734 m | 4.189 m | 371 / 4,599 **(8.07%)** |
-| Internal test | 127 | 4,576 | 1.780 m | 4.201 m | 419 / 4,576 **(9.16%)** |
+| Validation | 128 | 4,599 | 1.717 m | 4.143 m | 365 / 4,599 **(7.94%)** |
+| Internal test | 127 | 4,576 | 1.778 m | 4.196 m | 416 / 4,576 **(9.09%)** |
 
-ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. Mean planned travel is 28.77 m, compared with 28.49 m recorded.
+ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. Mean planned travel is 28.78 m, compared with 28.49 m recorded.
 
 Lane guidance applied to **1,649 of 4,576** internal test plans. The test includes 650 turns. Of these, 37 of 302 left turns (12.25%) and 30 of 348 right turns (8.62%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
-In [paired checks against recorded motion](docs/EVALUATION.md#paired-contact-analysis), 310 test observations had contact only on the planned path and 109 had contact on both paths. Lane following and straight driving accounted for 246 of those 310 plan-only cases. All 419 plans with contact count toward the reported rate.
+In [paired checks against recorded motion](docs/EVALUATION.md#paired-contact-analysis), 307 test observations had contact only on the planned path and 109 had contact on both paths. Lane following and straight driving accounted for 243 of those 307 plan-only cases. All 416 plans with contact count toward the reported rate.
+
+On the 3,418 internal test observations with [six full seconds of coverage](docs/EVALUATION.md#error-over-time), mean position error grows from **0.215 m at 1 s** to **4.610 m at 6 s**. Across all test observations, [cruise refinement](docs/EVALUATION.md#effect-of-cruise-refinement) slightly reduces mean errors. The share of plans with an endpoint error above 2 m rises from **59.75% to 60.36%**. The small contact reduction is uncertain across scenes.
 
 These are open-loop measurements on a scene-disjoint split of trainval. The internal test set has been used for repeated development comparisons. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
@@ -155,7 +157,7 @@ python -m scripts.benchmark_release --split val --device cuda --output outputs/r
 python -m scripts.benchmark_release --split test --device cuda --output outputs/release-test
 ```
 
-Each command requires a fresh output directory. Read `metrics.json` for the summary. Keep the per-example `paired.jsonl` local. Use [the standard evaluator](docs/EVALUATION.md) for your own training checkpoints.
+Each command requires a fresh output directory. Read `metrics.json` for the summary. Keep the per-example `paired.jsonl` local. [Compare two runs](docs/EVALUATION.md#compare-two-runs) to count contacts removed or introduced and assess how results vary across scenes. Use [the standard evaluator](docs/EVALUATION.md) for your own training checkpoints.
 
 ## Documentation
 

@@ -114,7 +114,19 @@ The [heading planner](../models/heading.py) operates after speed selection and a
 3. Rotate the smoothed heading toward that estimate by a fraction `exp(−0.5 × (t / τ)²)` of the wrapped angular difference. The time scale τ is 1.2 s for straight travel, 0.8 s for lane following and 0.4 s for turns. This lets a turning plan follow the curve sooner.
 4. Integrate the original segment lengths along the new directions. Recompute headings and retain the last moving heading below 0.10 m/s. Distances and interval speeds stay fixed, but the final position can move.
 
-The planner uses only the current observation and preceding poses. It applies stop lines and track checks to the resulting geometry. See [the paired evaluation](EVALUATION.md#effect-of-heading-alignment).
+See the [heading alignment comparison](EVALUATION.md#effect-of-heading-alignment) for the isolated effect of this step.
+
+## Cruise refinement
+
+After heading alignment, `go_straight` and `follow_lane` can use two acceleration estimates. One comes from the keyframes, the other from recent camera poses. The planner requires an active speed profile and a recent acceleration measurement. Other commands and examples with missing history keep their previous plans.
+
+1. Clip each estimate to [−3, 2] m/s². Average them if both have the same nonzero sign. Otherwise set the trend to zero.
+2. For a half-second segment with midpoint time `t` in seconds and speed `u` in m/s, add `trend × (t / 12) × confidence × clamp(u, 0, 1)` to the speed. Confidence rises linearly from zero at 2 m/s to one at 6 m/s of measured speed. This limits the effect to less than half a second of acceleration even at the last waypoint.
+3. Keep speeds nonnegative, apply any supplied speed limit and reapply the same acceleration and braking bounds as in profile selection. If the initial speed exceeds the limit, reaching it can take several steps.
+4. For `go_straight` only, subtract up to 75% of the heading clipped to ±0.05 rad. This correction ramps up linearly from 1.5 to 3.5 s and runs independently of the acceleration agreement. Lane following keeps the route directions.
+5. Integrate the adjusted speeds along the resulting headings. Hold the last moving heading below 0.10 m/s. Stop lines and track checks operate on this refined geometry.
+
+This step introduces no learned parameters. See [the paired comparison](EVALUATION.md#effect-of-cruise-refinement) for its effect on endpoint errors and contacts.
 
 ## Retiming a route
 
