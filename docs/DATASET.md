@@ -31,6 +31,8 @@ Downloads resume using partial files. Completed extraction receipts are checked 
 
 The default official endpoints may change. If access requires your nuScenes login, download the official ten blob archives and metadata from the [nuScenes download page](https://www.nuscenes.org/nuscenes#download) into `data/nuscenes-archives`, preserving their names, and rerun the command. `--base-url` supports an alternative authorized archive base URL. Accept the [dataset terms](https://www.nuscenes.org/terms-of-use).
 
+The map verifier parses all four JSON files and checks the lane segments, poses, lengths, radii and outgoing connection lists used by the planner. You can run `python -m scripts.verify_setup --config configs/surround.yaml --check-maps` without decoding images or loading the backbones. The release benchmark checks maps before model loading or output creation. For a broken installation, inspect the named file and preserve any local edits before re-extracting an authorized archive.
+
 For manual map installation, download the map expansion ZIP from the same authorized portal and run `python -m dataset.download_nuscenes_maps --root data/nuscenes --archive PATH_TO_ZIP --keep-archive` to verify and extract it while preserving your local copy.
 
 ## Preprocessing

@@ -69,7 +69,9 @@ def plan_trajectory(
 
 
 class Planner:
-    def __init__(self, checkpoint: Path = WEIGHTS, device: str = "auto") -> None:
+    def __init__(
+        self, checkpoint: Path = WEIGHTS, device: str = "auto", *, compact: bool = False
+    ) -> None:
         self.c = configure()
         self.device = resolve_device(device)
         self.dtype = resolve_precision(self.c.training.precision, self.device)
@@ -84,7 +86,20 @@ class Planner:
             state["progress"].to(self.device).eval() if state.get("progress") is not None else None
         )
         del state
-        self.model.to(self.device).eval()
+        self.model.eval()
+        if compact:
+            from dataset.instructions import navigation_prompts
+            from models.command_table import CommandTable
+
+            with autocast_context(self.device, self.dtype):
+                self.model.language_encoder = CommandTable.build(
+                    self.model.language_encoder.to(self.device),
+                    self.tokenizer,
+                    navigation_prompts(),
+                    self.c.data.max_text_length,
+                    self.device,
+                )
+        self.model.to(self.device)
 
     @torch.inference_mode()
     def plan(self, inputs, history, *, recent=None, speed_limit=None, map_root: Path | None = None):

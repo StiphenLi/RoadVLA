@@ -83,6 +83,11 @@ _TEMPLATES = {
 }
 
 
+def navigation_prompts() -> tuple[str, ...]:
+    """Return all supported command templates in a stable order."""
+    return tuple(text for group in _TEMPLATES.values() for text in group)
+
+
 def normalize_command_type(value: str) -> str:
     normalized = " ".join(value.strip().lower().replace("-", " ").split())
     command_type = _ALIASES.get(normalized, normalized.replace(" ", "_"))

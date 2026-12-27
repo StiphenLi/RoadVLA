@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -22,6 +23,9 @@ from utils.paths import resolve_project_path
 from utils.serialization import atomic_write_json
 from utils.transforms import RoadImageTransform, load_rgb_image
 
+if TYPE_CHECKING:
+    from models.planner import Planner
+
 
 def preprocess_image(path: str | Path, image_size: int) -> torch.Tensor:
     image = load_rgb_image(path)
@@ -31,21 +35,33 @@ def preprocess_image(path: str | Path, image_size: int) -> torch.Tensor:
 def preprocess_views(path: str | Path, config: ExperimentConfig):
     source = Path(path).resolve()
     payload = json.loads(source.read_text(encoding="utf-8"))
+    return _prepare_views(source, config, payload)
+
+
+def _prepare_views(source, config, payload):
     views = payload["views"]
     if set(views) != set(config.data.cameras):
         raise ValueError(f"--views must provide exactly these cameras: {config.data.cameras}")
-    pixels, geometry, paths = [], [], {}
+    pixels, geometry = [], []
+    paths: dict[str, str] = {}
     timestamp = int(payload["reference_timestamp_us"])
+    transform = RoadImageTransform(config.data.image_size)
     for name in config.data.cameras:
         view = views[name]
         image = Path(view["image_path"])
         if not image.is_absolute():
             image = source.parent / image
-        paths[name] = str(image.resolve())
-        pixels.append(preprocess_image(image, config.data.image_size)[0])
+        image = image.resolve()
+        if str(image) in paths.values():
+            raise ValueError(f"Duplicate camera image for {name}: {image}")
+        paths[name] = str(image)
         features = camera_features(view, timestamp)
         if abs(features[-1]) > config.data.max_camera_time_skew_seconds:
             raise ValueError(f"Camera {name} exceeds configured capture-time offset")
+        rgb = load_rgb_image(image)
+        if rgb.size != (view["width"], view["height"]):
+            raise ValueError(f"Image dimensions for {name} differ from its calibration: {image}")
+        pixels.append(transform(rgb))
         geometry.append(features)
     return torch.stack(pixels).unsqueeze(0), torch.tensor([geometry], dtype=torch.float32), paths
 
@@ -70,10 +86,25 @@ def run_inference(
     speed_limit_mps: float | None = None,
     tracks_path: str | Path | None = None,
     stop_line_m: float | None = None,
+    *,
+    planner: Planner | None = None,
 ) -> dict[str, object]:
-    config = load_config(config_path, overrides=overrides)
-    device = resolve_device(device_name if device_name != "auto" else config.project.device)
-    dtype = resolve_precision(precision, device)
+    if planner is None:
+        config = load_config(config_path, overrides=overrides)
+        device = resolve_device(device_name if device_name != "auto" else config.project.device)
+        dtype = resolve_precision(precision, device)
+    else:
+        if (
+            resolve_project_path(config_path) != resolve_project_path("configs/surround.yaml")
+            or resolve_project_path(checkpoint_path) != planner.checkpoint
+            or overrides
+            or device_name != "auto"
+            or precision != "auto"
+        ):
+            raise ValueError(
+                "A loaded release planner owns its configuration, checkpoint and device"
+            )
+        config, device, dtype = planner.c, planner.device, planner.dtype
     camera_geometry = None
     view_paths = None
     supplied = json.loads(Path(views_path).read_text(encoding="utf-8")) if views_path else {}
@@ -98,7 +129,9 @@ def run_inference(
     if config.data.cameras:
         if views_path is None or image_path is not None:
             raise ValueError("A surround profile requires --views JSON, without --image")
-        pixel_values, camera_geometry, view_paths = preprocess_views(views_path, config)
+        pixel_values, camera_geometry, view_paths = _prepare_views(
+            Path(views_path).resolve(), config, supplied
+        )
         camera_geometry = camera_geometry.to(device)
         image_path = view_paths[config.data.camera]
     else:
@@ -106,14 +139,6 @@ def run_inference(
             raise ValueError("A single-camera profile requires --image, without --views")
         pixel_values = preprocess_image(image_path, config.data.image_size)
     pixel_values = pixel_values.to(device)
-    model, tokenizer = build_model_and_tokenizer(config)
-    weights = load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
-    prior = weights.get("motion_prior")
-    progress = weights.get("progress")
-    del weights
-    model.to(device)
-    model.eval()
-
     if (command_type is None) == (instruction_text is None):
         raise ValueError("Provide exactly one of command_type or instruction_text")
     input_text = instruction_text.strip() if instruction_text is not None else None
@@ -124,6 +149,16 @@ def run_inference(
     )
     model_instruction = render_navigation_instruction("inference", command_type)
     displayed_instruction = input_text or model_instruction
+    if planner is None:
+        model, tokenizer = build_model_and_tokenizer(config)
+        weights = load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
+        prior = weights.get("motion_prior")
+        progress = weights.get("progress")
+        del weights
+        model.to(device).eval()
+    else:
+        model, tokenizer = planner.model, planner.tokenizer
+        prior, progress = planner.prior, planner.progress
     encoded = tokenizer.batch_encode([model_instruction], max_length=config.data.max_text_length)
     input_ids = encoded["input_ids"].to(device)
     attention_mask = encoded["attention_mask"].to(device)

@@ -14,6 +14,31 @@ The example was generated in CARLA 0.9.15, Town01, ClearNoon, spawn index 1, wit
 
 The starting speed is 5.92 m/s. The plan reaches 13.20 m forward and 0.56 m right at 2 s, then 37.19 m forward and 10.32 m right at 6 s. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
 
+## Repeated inference
+
+When processing several observations, load the checkpoint once with the sequence runner. Both modes read a JSON array in order. Each row supplies its own motion state through the views file. Frames do not share hidden state. The [sample list](../examples/carla/requests.json) reuses one observation to isolate the effects of changing the command and constraints.
+
+```sh
+python -m scripts.plan_sequence --requests examples/carla/requests.json --output outputs/standard
+python -m scripts.plan_sequence --requests examples/carla/requests.json --output outputs/compact --compact
+```
+
+Each request requires `views` and `command`. Optional fields are `tracks`, `speed_limit_mps` and `stop_line_m`. Paths to views and tracks resolve relative to the request list. Image paths resolve relative to the corresponding views file. To apply static guidance to localized nuScenes inputs, add `--map-root data/nuscenes`. Use a fresh output directory. The runner stops at the first failed request, keeps previously completed plans and writes `summary.json` only on success.
+
+The compact runner evaluates the ten built-in navigation prompts individually in the loaded model's precision. It keeps the resulting token states in memory and drops Qwen before processing images. The table is local to that model instance. It uses exact token IDs and attention masks and accepts one unpadded prompt at a time. It rejects unknown inputs. Keep the normal model for training, custom prompts and batched evaluation. The checkpoint and pinned language backbone are still required at startup.
+
+### Local timing
+
+We ran the five sample requests followed by left turn, lane following and straight commands on the same CARLA snapshot, repeating that eight-request sequence five times. Both processes used the same checkpoint on one RTX 4090. All 40 pairs of output JSON files matched exactly.
+
+| Measurement | Standard | Compact |
+|---|---:|---:|
+| Model setup, including prompt preparation | 16.82 s | 18.19 s |
+| Median request, including reading images and writing JSON | 229.5 ms | 147.2 ms |
+| PyTorch memory allocated at the end | 2,372 MiB | 490 MiB |
+
+These figures describe one local run. They exclude process startup and do not represent peak memory or a real-time driving benchmark. Initial loading still needs space for Qwen. In a separate check, 20 nuScenes observations from seven scenes covering all ten prompts produced identical positions, speeds, headings, profile choices and map guidance flags. The full benchmark uses standard batched inference.
+
 ## Plan under constraints
 
 Supply an explicit command from a driver or route planner. The output has `task: ego_trajectory_planning`. The `planning` object records the planning mode and, where applicable, the index of the chosen speed profile. Each waypoint speed is the distance over the preceding half-second divided by 0.5. The output is a research plan in a fixed ego frame. It does not actuate the vehicle.
@@ -68,7 +93,7 @@ The planner checks the nominal plan and five braking alternatives against consta
 
 ## Observation contract
 
-Use [views.json](../examples/carla/views.json) as a complete template. The keys in `views` must match `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT` and `CAM_BACK_RIGHT`.
+Use [views.json](../examples/carla/views.json) as a complete template. Supply six distinct image paths. Each file must match its calibrated width and height. The keys in `views` must match `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT` and `CAM_BACK_RIGHT`.
 
 | Field | Meaning |
 |---|---|

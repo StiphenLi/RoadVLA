@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="configs/surround.yaml")
     parser.add_argument("--require-dataset", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
+    parser.add_argument("--check-maps", action="store_true", help="Require four readable lane maps")
     parser.add_argument("--check-images", action="store_true", help="Decode every manifest image")
     parser.add_argument(
         "--check-models", action="store_true",
@@ -136,8 +137,13 @@ def main(argv: list[str] | None = None) -> int:
         dataset_root = resolve_project_path(config.data.root)
         ready = (dataset_root / config.data.version).exists()
         checks.append(Check("dataset", ready, str(dataset_root), required=args.require_dataset))
-        if args.require_dataset or args.check_images or args.check_models:
+        check_data = args.require_dataset or args.check_images or args.check_models
+        if args.check_maps or (check_data and config.data.command_fallback == "map_context"):
             from dataset.download_nuscenes_maps import verify_map_expansion
+
+            errors = verify_map_expansion(dataset_root)
+            checks.append(Check("dataset:maps", not errors, "; ".join(errors) or "4 lane maps verified"))
+        if check_data:
             from dataset.validation import validate_manifests
 
             if args.check_images:
@@ -155,9 +161,6 @@ def main(argv: list[str] | None = None) -> int:
 
                 errors = verify_mini(dataset_root)
                 checks.append(Check("dataset:raw", not errors, "; ".join(errors) or "mini tables/images"))
-            if config.data.command_fallback == "map_context":
-                errors = verify_map_expansion(dataset_root)
-                checks.append(Check("dataset:maps", not errors, "; ".join(errors) or "4 maps present"))
             summary = validate_manifests(
                 config, check_images=args.check_images, require_full_corpus=True,
                 show_progress=args.check_images,

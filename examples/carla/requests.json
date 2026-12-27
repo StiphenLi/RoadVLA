@@ -1,0 +1,7 @@
+[
+  {"views": "views.json", "command": "turn_right"},
+  {"views": "views.json", "command": "turn_right", "stop_line_m": 16},
+  {"views": "views.json", "command": "turn_right", "speed_limit_mps": 4},
+  {"views": "views.json", "command": "turn_right", "tracks": "tracks.json"},
+  {"views": "views.json", "command": "stop"}
+]

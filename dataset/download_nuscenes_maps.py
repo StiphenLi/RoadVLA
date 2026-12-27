@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import shutil
 import stat
 import sys
@@ -27,6 +29,40 @@ MAP_LOCATIONS = (
 )
 
 
+def _check_lanes(path: Path) -> None:
+    """Validate the lane geometry and connectivity consumed by the route planner."""
+    with path.open(encoding="utf-8-sig") as stream:
+        data = json.load(stream)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a map object")
+    arcs, graph = data.get("arcline_path_3"), data.get("connectivity")
+    if not isinstance(arcs, dict) or not arcs or not isinstance(graph, dict):
+        raise ValueError("Missing lane geometry or connectivity")
+
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    for token, parts in arcs.items():
+        node = graph.get(token)
+        edges = node.get("outgoing") if isinstance(node, dict) else None
+        if not isinstance(edges, list) or not all(isinstance(t, str) for t in edges):
+            raise ValueError(f"Invalid outgoing connections for lane {token}")
+        if not isinstance(parts, list) or not parts:
+            raise ValueError(f"Missing segments for lane {token}")
+        for part in parts:
+            if not isinstance(part, dict) or part.get("shape") not in (
+                "LSL", "LSR", "RSL", "RSR", "LRL", "RLR"
+            ):
+                raise ValueError(f"Invalid arc shape for lane {token}")
+            for field in ("start_pose", "end_pose", "segment_length"):
+                values = part.get(field)
+                if not isinstance(values, list) or len(values) != 3 or not all(map(finite, values)):
+                    raise ValueError(f"Invalid {field} for lane {token}")
+            radius = part.get("radius")
+            if radius is None or not finite(radius) or radius <= 0 or min(part["segment_length"]) < 0:
+                raise ValueError(f"Invalid arc dimensions for lane {token}")
+
+
 def verify_map_expansion(root: str | Path) -> list[str]:
     maps_root = Path(root) / "maps"
     errors = []
@@ -34,6 +70,11 @@ def verify_map_expansion(root: str | Path) -> list[str]:
         path = maps_root / "expansion" / f"{location}.json"
         if not path.is_file() or path.stat().st_size == 0:
             errors.append(f"Missing nuScenes map expansion: {path}")
+            continue
+        try:
+            _check_lanes(path)
+        except (OSError, ValueError, OverflowError) as exc:
+            errors.append(f"Invalid nuScenes map expansion {path}: {exc}")
     return errors
 
 
@@ -92,7 +133,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"nuScenes map expansion is valid: {root / 'maps' / 'expansion'}")
         return 0
-    if not verify_map_expansion(root) and not args.force:
+    errors = verify_map_expansion(root)
+    if not args.force and errors and all(
+        (root / "maps" / "expansion" / f"{name}.json").is_file() for name in MAP_LOCATIONS
+    ):
+        print("\n".join(errors), file=sys.stderr)
+        print("Inspect the existing files before replacing them with --force.", file=sys.stderr)
+        return 1
+    if not errors and not args.force:
         print(f"nuScenes map expansion already exists: {root / 'maps' / 'expansion'}")
         return 0
 

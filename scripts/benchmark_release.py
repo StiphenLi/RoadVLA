@@ -14,7 +14,7 @@ from dataset.nuscenes_dataset import build_dataloader, build_dataset
 from dataset.recent_motion import lookup_motion, motion_index
 from evaluation.metrics import compute_batch_metrics
 from models.collision import sampled_collision_geometry
-from models.planner import PROFILE, WEIGHTS, Planner
+from models.planner import PROFILE, WEIGHTS, Planner, configure
 from utils.device import move_to_device
 from utils.paths import resolve_project_path
 
@@ -28,6 +28,8 @@ def digest(path):
 
 
 def score(c, b, xy, yaw):
+    if not torch.isfinite(xy).all() or not torch.isfinite(yaw).all():
+        raise ValueError("Cannot evaluate a nonfinite trajectory or heading")
     valid = b["trajectory_mask"].bool()
     gap, mask, covered = sampled_collision_geometry(
         xy,
@@ -66,10 +68,20 @@ def score(c, b, xy, yaw):
 @torch.inference_mode()
 def run(output, checkpoint, device, split):
     start = time.perf_counter()
-    output.mkdir(parents=True, exist_ok=False)
+    if output.exists():
+        raise FileExistsError(f"Choose an unused benchmark directory: {output}")
 
     def log(*args):
         print(round(time.perf_counter() - start, 1), *args, flush=True)
+
+    from dataset.download_nuscenes_maps import verify_map_expansion
+
+    map_root = resolve_project_path(configure().data.root)
+    errors = verify_map_expansion(map_root)
+    if errors:
+        raise FileNotFoundError(
+            "Install the four map expansion files before benchmarking: " + "; ".join(errors)
+        )
 
     path = resolve_project_path(checkpoint)
     sha = digest(path)
@@ -77,14 +89,6 @@ def run(output, checkpoint, device, split):
     torch.manual_seed(42)
     model = Planner(path, device)
     c = model.c
-    from dataset.download_nuscenes_maps import verify_map_expansion
-
-    map_root = resolve_project_path(c.data.root)
-    errors = verify_map_expansion(map_root)
-    if errors:
-        raise FileNotFoundError(
-            "Install the four map expansion files before benchmarking: " + "; ".join(errors)
-        )
     ds = build_dataset(c.data, split, False)
     dl = build_dataloader(ds, model.tokenizer, c.data, False)
     count, scenes = (4576, 127) if split == "test" else (4599, 128)
@@ -96,6 +100,7 @@ def run(output, checkpoint, device, split):
     ids = set()
     rows = []
     log("Starting", len(ds), split + " examples")
+    output.mkdir(parents=True, exist_ok=False)
     with (output / "paired.jsonl").open("x", encoding="utf8") as f:
         for n, raw in enumerate(dl, 1):
             history = []

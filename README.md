@@ -92,6 +92,16 @@ python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views ex
 python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/tracks.json --output outputs/braking.json
 ```
 
+### Process several observations in one session
+
+Use the [sample request list](examples/carla/requests.json) to plan five maneuvers with one model load. Each request runs on its own six views. Compact mode precomputes all ten supported Qwen prompts and releases the language encoder before the first frame.
+
+```sh
+python -m scripts.plan_sequence --requests examples/carla/requests.json --output outputs/carla-sequence --compact
+```
+
+Choose a new output directory. It will contain one numbered JSON per request and a timing summary. On an RTX 4090, median time per request fell from 229 ms to 147 ms in a [40-request CARLA comparison](docs/INFERENCE.md#repeated-inference). This measurement includes image loading and writing the plan. Model startup is measured separately.
+
 ## Prepare nuScenes
 
 Training and benchmarking require the **full trainval split, all six cameras and map expansion**. Register at [nuScenes](https://www.nuscenes.org/nuscenes#download) and accept the [dataset terms](https://www.nuscenes.org/terms-of-use) before downloading. The repository distributes no nuScenes files.
@@ -107,7 +117,7 @@ The downloader transfers all ten blob archives sequentially, extracts the camera
 
 ```sh
 python -m dataset.preprocess_nuscenes --config configs/surround.yaml
-python -m scripts.verify_setup --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models
+python -m scripts.verify_setup --config configs/surround.yaml --require-dataset --require-cuda --check-maps --check-images --check-models
 ```
 
 Preprocessing produced 21,376 training examples, 4,599 validation examples and 4,576 internal test examples across 850 scenes. Keep all data under `data/` and run artifacts under `outputs/`.
