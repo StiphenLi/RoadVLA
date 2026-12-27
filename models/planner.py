@@ -7,9 +7,8 @@ import torch
 
 from dataset.cameras import NUSCENES_CAMERAS
 from models.checkpoint import load_checkpoint
-from models.motion_prior import combine_plan
+from models.motion_prior import refine_plan
 from models.registry import build_model_and_tokenizer
-from models.speed_adjust import adjust_speed
 from utils.config import load_config
 from utils.device import autocast_context, resolve_device, resolve_precision
 from utils.paths import resolve_project_path
@@ -50,7 +49,7 @@ class Planner:
         self.model.to(self.device).eval()
 
     @torch.inference_mode()
-    def plan(self, inputs, history, *, map_root: Path | None = None):
+    def plan(self, inputs, history, *, recent=None, map_root: Path | None = None):
         # Only observation keys are passed to the network and speed adjustment.
         with autocast_context(self.device, self.dtype):
             pred = self.model(
@@ -66,10 +65,8 @@ class Planner:
                     )
                 }
             )
-        obs = inputs["ego_state"][:, 0].double()
-        corrected = adjust_speed(pred.trajectory, pred.yaw, pred.speed, obs, history)
-        plan = combine_plan(
-            corrected, self.prior, inputs["ego_state"], inputs["command_types"], history
+        plan = refine_plan(
+            pred, self.prior, inputs["ego_state"], inputs["command_types"], history, recent
         )
 
         if map_root is not None:

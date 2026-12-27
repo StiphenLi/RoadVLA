@@ -152,6 +152,12 @@ class TestExample(unittest.TestCase):
         for split in ["validation", "test"]:
             section = metrics[split]
             groups_by_command = section["by_command"]
+            self.assertTrue(0 < section["recent_motion"] <= section["records"] - section["scenes"])
+            for key in ("ade", "fde"):
+                total = sum(group[key] * group["records"] for group in groups_by_command.values())
+                self.assertAlmostEqual(total / section["records"], section["planner"][key])
+            for group in groups_by_command.values():
+                self.assertAlmostEqual(group["contacts"] / group["records"], group["rate"])
             self.assertEqual(
                 section["map_guided"], sum(r["map_guided"] for r in groups_by_command.values())
             )
@@ -188,10 +194,13 @@ class TestMotionPrior(unittest.TestCase):
         ego[:, 0] = torch.tensor([4.0, 4.0, 0.12, 1.0, 0.0])
         commands = ["turn_left", "go_straight", "stop", "stop", "stop"]
         plan = combine_plan(ref, prior, ego, commands, [True, False, True, True, False])
-        self.assertEqual(plan.active.tolist(), [True, False, True, False, False])
+        self.assertEqual(plan.active.tolist(), [True, False, True, True, True])
         torch.testing.assert_close(plan.trajectory[0], xy[0] * 1.65)
         torch.testing.assert_close(plan.speed[0], torch.full((12,), 3.3), atol=1.0e-5, rtol=0)
-        self.assertTrue(torch.equal(plan.trajectory[[1, 3, 4]], xy[[1, 3, 4]]))
+        self.assertTrue(torch.equal(plan.trajectory[[1, 4]], xy[[1, 4]]))
+        self.assertEqual(plan.trajectory[3, 0, 0].item(), 0.375)
+        self.assertTrue(torch.all(plan.trajectory[3, 1:, 0] == 0.5))
+        self.assertTrue(torch.all(plan.speed[3, 2:] == 0.0))
         self.assertEqual(plan.trajectory[2].abs().sum().item(), 0.0)
         self.assertEqual(plan.speed[2].sum().item(), 0.0)
         self.assertEqual(plan.yaw[2].abs().sum().item(), 0.0)

@@ -14,19 +14,19 @@
   "validation": {
     "records": 4599,
     "scenes": 128,
-    "active": 4411,
+    "active": 4489,
     "planner": {
-      "ade": 1.838907212533597,
-      "fde": 4.351663330136572,
-      "travel": 28.599162702648133,
-      "miss": 0.6133942161339422,
-      "lateral": 0.36795691015478055,
-      "longitudinal": 1.6897430360237298,
-      "contacts": 432,
-      "instants": 8238.0,
-      "step_rate": 0.03122788158665523,
-      "rate": 0.09393346379647749,
-      "score": 3.7175764884631466
+      "ade": 1.792132632922557,
+      "fde": 4.270280026051286,
+      "travel": 28.636423754969954,
+      "miss": 0.6123070232659273,
+      "lateral": 0.3624820957721117,
+      "longitudinal": 1.644966046648403,
+      "contacts": 423,
+      "instants": 8140.0,
+      "step_rate": 0.030836267812784448,
+      "rate": 0.09197651663405088,
+      "score": 3.6316629656035744
     },
     "ref": {
       "ade": 0.0,
@@ -46,65 +46,66 @@
       "follow_lane": {
         "records": 867,
         "map_guided": 850,
-        "contacts": 109,
-        "rate": 0.12572087658592848,
-        "ade": 2.391169305044337,
-        "fde": 5.7325094065262645
+        "contacts": 99,
+        "rate": 0.11418685121107267,
+        "ade": 2.347159449530995,
+        "fde": 5.645261639232866
       },
       "go_straight": {
         "records": 2519,
         "map_guided": 0,
-        "contacts": 214,
-        "rate": 0.08495434696308059,
-        "ade": 2.06333783958159,
-        "fde": 4.902889419730909
+        "contacts": 218,
+        "rate": 0.08654227868201668,
+        "ade": 2.0118791223128385,
+        "fde": 4.818598714669052
       },
       "stop": {
         "records": 660,
         "map_guided": 0,
-        "contacts": 62,
-        "rate": 0.09393939393939393,
-        "ade": 0.04506977755254271,
-        "fde": 0.10279212449549793
+        "contacts": 61,
+        "rate": 0.09242424242424242,
+        "ade": 0.028973035166016577,
+        "fde": 0.0760484911596447
       },
       "turn_left": {
         "records": 255,
         "map_guided": 252,
-        "contacts": 15,
-        "rate": 0.058823529411764705,
-        "ade": 2.2277362114658543,
-        "fde": 5.107946009963166
+        "contacts": 16,
+        "rate": 0.06274509803921569,
+        "ade": 2.149556335689975,
+        "fde": 4.992010754478328
       },
       "turn_right": {
         "records": 298,
         "map_guided": 297,
-        "contacts": 32,
-        "rate": 0.10738255033557047,
-        "ade": 1.9752472414566367,
-        "fde": 4.437807103456467
+        "contacts": 29,
+        "rate": 0.09731543624161074,
+        "ade": 1.9189535508419844,
+        "fde": 4.306614395256011
       }
     },
     "command_source": {
       "trajectory_oracle": 4599
     },
-    "precision": "torch.bfloat16 (visual), torch.float32 (motion)"
+    "precision": "torch.bfloat16 (visual), torch.float32 (motion)",
+    "recent_motion": 4445
   },
   "test": {
     "records": 4576,
     "scenes": 127,
-    "active": 4388,
+    "active": 4464,
     "planner": {
-      "ade": 1.9236698804117116,
-      "fde": 4.4953412061659215,
-      "travel": 28.745387892773653,
-      "miss": 0.6156031468531469,
-      "lateral": 0.40030704120901317,
-      "longitudinal": 1.7739957245064535,
-      "contacts": 458,
-      "instants": 8759.0,
-      "step_rate": 0.03380012191091736,
-      "rate": 0.10008741258741259,
-      "score": 3.9254181321599635
+      "ade": 1.8857967960599953,
+      "fde": 4.430688662288352,
+      "travel": 28.748001882963948,
+      "miss": 0.6145104895104895,
+      "lateral": 0.3920631246694719,
+      "longitudinal": 1.7396156292010798,
+      "contacts": 443,
+      "instants": 8650.0,
+      "step_rate": 0.033321648364262005,
+      "rate": 0.09680944055944056,
+      "score": 3.8219856072488065
     },
     "ref": {
       "ade": 0.0,
@@ -119,53 +120,54 @@
       "rate": 0.026442307692307692,
       "score": 0.5288461538461539
     },
-    "map_guided": 1650,
+    "map_guided": 1648,
     "by_command": {
       "follow_lane": {
         "records": 1073,
-        "map_guided": 1029,
-        "contacts": 140,
-        "rate": 0.13047530288909598,
-        "ade": 2.563561874064239,
-        "fde": 6.045197083962819
+        "map_guided": 1028,
+        "contacts": 137,
+        "rate": 0.1276794035414725,
+        "ade": 2.52392307662675,
+        "fde": 5.967246297465677
       },
       "go_straight": {
         "records": 2239,
         "map_guided": 0,
-        "contacts": 139,
-        "rate": 0.062081286288521664,
-        "ade": 2.0177535439619745,
-        "fde": 4.773989654597446
+        "contacts": 135,
+        "rate": 0.06029477445288075,
+        "ade": 1.986954389588409,
+        "fde": 4.727675469158789
       },
       "stop": {
         "records": 614,
         "map_guided": 0,
-        "contacts": 99,
-        "rate": 0.16123778501628663,
-        "ade": 0.04444541782868837,
-        "fde": 0.08097022499618427
+        "contacts": 94,
+        "rate": 0.15309446254071662,
+        "ade": 0.02845822005340971,
+        "fde": 0.05520290974180428
       },
       "turn_left": {
         "records": 302,
         "map_guided": 282,
-        "contacts": 41,
-        "rate": 0.1357615894039735,
-        "ade": 2.3371163002209157,
-        "fde": 5.310889087864105
+        "contacts": 40,
+        "rate": 0.13245033112582782,
+        "ade": 2.2485950375530894,
+        "fde": 5.148433820005284
       },
       "turn_right": {
         "records": 348,
-        "map_guided": 339,
-        "contacts": 39,
-        "rate": 0.11206896551724138,
-        "ade": 2.3021916314616973,
-        "fde": 5.004648933899
+        "map_guided": 338,
+        "contacts": 37,
+        "rate": 0.10632183908045977,
+        "ade": 2.2295883643901213,
+        "fde": 4.879278924658723
       }
     },
     "command_source": {
       "trajectory_oracle": 4576
     },
-    "precision": "torch.bfloat16 (visual), torch.float32 (motion)"
+    "precision": "torch.bfloat16 (visual), torch.float32 (motion)",
+    "recent_motion": 4422
   },
   "manifest_fingerprint": "a0221c5ae60c915aee0a76fbba26bd67a5b11ac7ee0fcb688302d74b51b65633",
   "motion_prior": {
@@ -187,5 +189,16 @@
     "follow_lane_weight": 0.35,
     "curved_lane_weight": 0.75,
     "bend_threshold_radians": 0.12
+  },
+  "recent_motion": {
+    "source": "CAM_FRONT ego poses up to the current frame",
+    "velocity_intervals": 2,
+    "previous_speed_intervals": 6,
+    "max_gap_seconds_exclusive": 0.16
+  },
+  "stop": {
+    "stationary_threshold_mps": 0.15,
+    "minimum_deceleration_mps2": 1.0,
+    "missing_history": "nondecreasing forward visual displacement"
   }
 }

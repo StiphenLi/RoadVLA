@@ -77,10 +77,18 @@ Collision rate is a fraction in [0,1]; 20 is an explicit configurable scalarizat
 
 The checkpoint contains a separate 18,136-parameter motion branch fitted on the same training split. A ten-dimensional input combines a five-way command encoding with speed, acceleration, yaw rate, speed times yaw rate and a low-speed indicator. Three hidden layers of 96, 96 and 64 units use SiLU activations. The output gives twelve XY displacement residuals relative to a constant-speed path.
 
-For a non-stop command with reliable motion history, the final position at each time is 35% of the calibrated six-camera trajectory plus 65% of this motion forecast. Both paths are expressed in the same fixed ego frame. The code recomputes heading and speed from the combined displacements. First observations use the visual prediction with heading stabilization. See [inference](INFERENCE.md) for the stop rule and the input contract.
+For a non-stop command with reliable motion history, the final position at each time is 35% of the calibrated six-camera trajectory plus 65% of this motion forecast. Both paths are expressed in the same fixed ego frame. The code recomputes heading and speed from the combined displacements. First observations use the visual prediction with heading stabilization for non-stop commands. See [inference](INFERENCE.md) for the stop rule and the input contract.
 
 The motion branch changes inference only. Future obstacles remain training and evaluation targets. See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for reproducibility.
 
+
+## Recent motion and braking
+
+The visual network uses the original keyframe state from the manifest. [Recent motion](../dataset/recent_motion.py) refines the state for speed adjustment, motion fusion and braking. The benchmark reads the two local metadata tables `sample_data.json` and `ego_pose.json`. It matches each current front camera keyframe by sample token and timestamp and follows only `prev` links. A missing predecessor, a nonpositive time step or a gap of 160 ms or more ends the history.
+
+The planner estimates speed from planar distance over two camera intervals (about 0.17 s) and turn rate from the wrapped heading change over the same time. When six more intervals are available, it estimates acceleration by dividing the speed difference between the two windows by the time between their midpoints. Missing measurements fall back to the keyframe state. The first observation of a scene never uses this refinement.
+
+An explicit stop with history uses speed `v` and deceleration `b = max(1, −a)` in SI units. For a waypoint at time `t`, set `u = min(t, v / b)` and predict `x = v u − b u² / 2` with zero lateral displacement. The vehicle holds still below 0.15 m/s. With no history the forward coordinate is the running maximum of zero and the predicted visual X positions. Both rules prevent backward drift. This is an open-loop approximation that assumes a straight stop.
 
 ## Static lane guidance
 

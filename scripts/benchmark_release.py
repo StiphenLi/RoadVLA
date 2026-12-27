@@ -11,6 +11,7 @@ from pathlib import Path
 import torch
 
 from dataset.nuscenes_dataset import build_dataloader, build_dataset
+from dataset.recent_motion import lookup_motion, motion_index
 from evaluation.metrics import compute_batch_metrics
 from models.collision import sampled_collision_geometry
 from models.planner import PROFILE, WEIGHTS, Planner
@@ -89,6 +90,8 @@ def run(output, checkpoint, device, split):
     count, scenes = (4576, 127) if split == "test" else (4599, 128)
     if len(ds) != count:
         raise RuntimeError(f"Expected {count} examples in {split}")
+    log("Reading CAM_FRONT pose history from local metadata")
+    index = motion_index(map_root, c.data.version)
     times: dict[str, int] = {}
     ids = set()
     rows = []
@@ -104,7 +107,10 @@ def run(output, checkpoint, device, split):
                 history.append(scene in times)
                 times[scene] = stamp
             b = move_to_device(raw, model.device)
-            plan = model.plan(b, history, map_root=map_root)
+            recent = [
+                lookup_motion(index, m["sample_token"], m["timestamp_us"]) for m in raw["metadata"]
+            ]
+            plan = model.plan(b, history, recent=recent, map_root=map_root)
             stats = {"planner": score(c, b, plan.trajectory, plan.yaw)}
             stats["ref"] = score(c, b, b["trajectory"].float(), b["trajectory_yaw"].float())
             for j, rid in enumerate(raw["record_ids"]):
@@ -119,6 +125,7 @@ def run(output, checkpoint, device, split):
                     active=bool(plan.active[j]),
                     map_guided=bool(plan.map_active[j]),
                     history=history[j],
+                    recent_motion=history[j] and recent[j] is not None,
                     **{k: v[j] for k, v in stats.items()},
                 )
                 rows.append(r)
@@ -152,6 +159,7 @@ def run(output, checkpoint, device, split):
         scenes=len(times),
         command_source=dict(collections.Counter(r["source"] for r in rows)),
         active=sum(r["active"] for r in rows),
+        recent_motion=sum(r["recent_motion"] for r in rows),
         map_guided=sum(r["map_guided"] for r in rows),
         seconds=time.perf_counter() - start,
         precision=str(model.dtype),

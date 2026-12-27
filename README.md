@@ -16,18 +16,18 @@ The front camera shows a red light. The prediction continues forward. This is a 
 
 [Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 predicted points](examples/carla/prediction.json)
 
-## Results with nuScenes lane guidance
+## Results on nuScenes trainval
 
-The reported benchmark uses **six cameras, a navigation command, ego pose and motion, and a static nuScenes map**. One checkpoint contains the visual and motion branches. The planner uses the map to refine the directions of eligible steps while preserving the distance of each step. We selected the guidance rules on validation before scoring the test split.
+The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the visual and motion branches. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 1.839 m | 4.352 m | 432 / 4,599 **(9.39%)** |
-| Internal test | 127 | 4,576 | 1.924 m | 4.495 m | 458 / 4,576 **(10.01%)** |
+| Validation | 128 | 4,599 | 1.792 m | 4.270 m | 423 / 4,599 **(9.20%)** |
+| Internal test | 127 | 4,576 | 1.886 m | 4.431 m | 443 / 4,576 **(9.68%)** |
 
 ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. The planner predicts an average of 28.75 m of travel, compared with 28.49 m recorded.
 
-Lane guidance applied to **1,650 of 4,576** internal test plans. The test includes 650 turns. Of these, 41 of 302 left turns (13.58%) and 39 of 348 right turns (11.21%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
+Lane guidance applied to **1,648 of 4,576** internal test plans. The test includes 650 turns. Of these, 40 of 302 left turns (13.25%) and 37 of 348 right turns (10.63%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
 These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
@@ -114,7 +114,7 @@ python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/las
 
 ## Evaluate
 
-To reproduce the reported metrics, run the benchmark on the distributed checkpoint with the four verified nuScenes expansion maps. It scores the final trajectory and the recorded reference with identical vehicle geometry.
+To reproduce the reported metrics, run the benchmark on the distributed checkpoint with the four verified nuScenes expansion maps. Keep the original trainval metadata in place. The benchmark reads past camera poses from `sample_data.json` and `ego_pose.json` without opening any sweep images. It scores the final trajectory and the recorded reference with identical vehicle geometry.
 
 ```sh
 python -m scripts.benchmark_release --split val --device cuda --output outputs/release-val

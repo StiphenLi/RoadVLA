@@ -7,12 +7,13 @@ from pathlib import Path
 
 from dataset.geometry import quaternion_yaw
 from dataset.manifest import read_manifest
+from dataset.recent_motion import lookup_motion, motion_index
 from utils.config import load_config
 from utils.paths import resolve_manifest_asset, resolve_project_path
 from utils.serialization import atomic_write_json
 
 
-def export_sample(config, split: str, index: int, output: str | Path):
+def export_sample(config, split: str, index: int, output: str | Path, *, with_motion: bool = False):
     manifest = resolve_project_path(getattr(config.data, f"{split}_manifest"))
     records = read_manifest(manifest)
     if not 0 <= index < len(records):
@@ -50,6 +51,11 @@ def export_sample(config, split: str, index: int, output: str | Path):
             "has_history": has_history,
         },
     }
+    if with_motion and has_history:
+        table = motion_index(resolve_project_path(config.data.root), config.data.version)
+        recent = lookup_motion(table, record.sample_token, record.timestamp_us)
+        if recent is not None:
+            payload["recent_motion"] = recent
     atomic_write_json(output, payload)
     return payload
 
@@ -60,6 +66,11 @@ def main(argv=None) -> int:
     parser.add_argument("--split", choices=["train", "val", "test"], default="test")
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--output", type=Path, default=Path("outputs/inference/views.json"))
+    parser.add_argument(
+        "--with-motion",
+        action="store_true",
+        help="Estimate recent speed and turn rate from local CAM_FRONT pose history",
+    )
     parser.add_argument("--set", action="append", default=[], dest="overrides")
     args = parser.parse_args(argv)
     export_sample(
@@ -67,6 +78,7 @@ def main(argv=None) -> int:
         args.split,
         args.index,
         resolve_project_path(args.output),
+        with_motion=args.with_motion,
     )
     print(f"Current observations saved to {args.output}; no future labels exported")
     return 0

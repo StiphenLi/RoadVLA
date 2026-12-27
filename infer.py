@@ -75,6 +75,7 @@ def run_inference(
     view_paths = None
     supplied = json.loads(Path(views_path).read_text(encoding="utf-8")) if views_path else {}
     state = supplied.get("ego_state", {})
+    override_motion = any(v is not None for v in (ego_speed, ego_acceleration, ego_yaw_rate))
     pose = supplied.get("ego_pose", {})
     ego_x = float(pose.get("x", 0.0)) if ego_x is None else ego_x
     ego_y = float(pose.get("y", 0.0)) if ego_y is None else ego_y
@@ -138,16 +139,15 @@ def run_inference(
     if map_root is not None and prior is None:
         raise ValueError("Map guidance requires the released surround planner")
     if prior is not None:
-        from models.motion_prior import combine_plan
-        from models.speed_adjust import adjust_speed
+        from models.motion_prior import refine_plan
 
         history = state.get("has_history", False)
         if not isinstance(history, bool):
             raise ValueError("ego_state.has_history must be a boolean")
-        visual = adjust_speed(
-            output.trajectory, output.yaw, output.speed, ego_state[:, 0], [history]
+        recent = None if override_motion else supplied.get("recent_motion")
+        plan = refine_plan(
+            output, prior.to(device).eval(), ego_state, [command_type], [history], [recent]
         )
-        plan = combine_plan(visual, prior.to(device).eval(), ego_state, [command_type], [history])
         if map_root is not None:
             from models.lane_guidance import guide_plan
 

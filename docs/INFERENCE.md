@@ -24,6 +24,7 @@ Use [views.json](../examples/carla/views.json) as a complete template. The keys 
 | `ego_pose` | Global x, y in meters and counter-clockwise heading in radians |
 | `ego_state` | Current speed in m/s, acceleration in m/s² and yaw rate in rad/s |
 | `ego_state.has_history` | Boolean indicating a valid speed history. Omitted or false disables learned motion fusion and measured-speed correction. |
+| `recent_motion` | Optional top-level object containing `speed_mps`, `yaw_rate_rps` and optionally `acceleration_mps2`, measured at the reference time from past poses |
 | `image_path` | Absolute path or path relative to the JSON file |
 | `width`, `height`, `intrinsic` | Original resolution and 3 × 3 calibration matrix in pixels |
 | `timestamp_us` | Capture time on the same clock as the reference |
@@ -37,18 +38,22 @@ The [output JSON](../examples/carla/prediction.json) contains timestamped positi
 
 Use `has_history=true` only when the motion state is reliable. The visual branch stabilizes heading below 0.10 m/s and blends early step lengths toward the measured speed. With history, the model combines the visual prediction with a motion forecast learned from training data. The weights are 35% visual and 65% motion for non-stop commands.
 
-For `stop`, an already stationary vehicle (measured speed below 0.15 m/s with history) stays at the origin. A moving vehicle keeps the visual branch's trajectory. A red light alone does not change the command. These rules do not enforce traffic laws.
+When available, `recent_motion` refines the planner's speed and turn rate. The visual network still sees the original `ego_state`. The planner falls back to that state if recent measurements are missing. An explicit command-line override for speed, acceleration or yaw rate disables the entire optional estimate. Without history the estimate is ignored.
 
-`motion_correction_active` indicates whether motion fusion or the stationary hold was applied. Displacements determine the final speeds and headings, with the last heading retained near zero speed.
+For `stop`, a measured speed below 0.15 m/s with history keeps the vehicle at the origin. A moving vehicle brakes in a straight line and stays at its stopping point. Without history, the planner keeps only nondecreasing forward displacement from the visual path. A red light alone does not change the command. These rules do not enforce traffic laws.
+
+`motion_correction_active` indicates whether motion fusion or the stop rule was applied. Displacements determine the final speeds and headings, with the last heading retained near zero speed.
 
 ## Use a localized nuScenes observation
 
-To reproduce the benchmark's map setup, install the [expansion maps](DATASET.md) and export an observation with a known map location. The first record of the supplied validation split is a left turn in Singapore One-North.
+To reproduce the benchmark inputs, install the [expansion maps](DATASET.md) and keep the trainval metadata under `data/nuscenes/v1.0-trainval`. Pass `--with-motion` to read the local front camera pose history. This step streams two large metadata tables and needs no sweep images. Validation record 1 in the supplied split is part of a left turn in Singapore One-North.
 
 ```sh
-python -m scripts.export_inference_sample --config configs/surround.yaml --split val --index 0 --output outputs/views.json
+python -m scripts.export_inference_sample --config configs/surround.yaml --split val --index 1 --with-motion --output outputs/views.json
 python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views outputs/views.json --command turn_left --map-root data/nuscenes --output outputs/turn.json
 ```
+
+For a moving stop example, export validation record 918 with `--with-motion` and request `--command stop`. With a recent speed of 1.28 m/s and a measured deceleration of 1.44 m/s², the planner predicts a stop 0.57 m ahead. This illustrates the braking rule on a recorded input. It does not verify obstacle clearance.
 
 The `--map-root` argument points to the directory containing `maps/expansion/`. The exported JSON must include `map_location` and the current `ego_pose` in the same coordinate frame. The supported regions are `boston-seaport`, `singapore-hollandvillage`, `singapore-onenorth` and `singapore-queenstown`. Keep local sample exports private.
 
