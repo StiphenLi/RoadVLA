@@ -46,6 +46,25 @@ The measured run reused cached six-camera network outputs for all observations. 
 
 Among the 650 turns, 67 have at least one contact. The highest contact rate occurs on stop commands. Low speed alone does not eliminate overlap with moving obstacles or boxes close to the current pose. The mean fraction of covered instants with contact is 3.20% across test examples. Planned travel averages 28.77 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
 
+### Paired contact analysis
+
+For each observation, the benchmark checks the plan and recorded motion separately against the same annotations. The four outcome columns partition the internal test set. **Both** means each trajectory has a contact somewhere in that observation. Actors and contact times can differ. The last two columns include all plans with contact, including shared cases.
+
+| Command | Plan only | Both | Recorded only | Neither | Scenes with plan contact | Median first plan contact |
+|---|---:|---:|---:|---:|---:|---:|
+| Go straight | 119 | 4 | 8 | 2,108 | 45 | 4.60 s |
+| Follow lane | 127 | 8 | 3 | 935 | 30 | 4.40 s |
+| Stop | 6 | 88 | 1 | 519 | 5 | 0.10 s |
+| Turn right | 30 | 0 | 0 | 318 | 9 | 5.15 s |
+| Turn left | 28 | 9 | 0 | 265 | 11 | 2.50 s |
+| **Total** | **310** | **109** | **12** | **4,145** | — | — |
+
+The 94 stop contacts come from five scenes with overlapping windows. In 88 cases the recorded path also triggers the geometry check. Inspect the starting geometry and annotations before attributing stop contacts to the planner. The first sampled instant is 0.10 s.
+
+Lane following and going straight account for 246 of 310 plan-only contacts on internal test and 251 of 292 on validation. These groups warrant inspection of speed and lateral position late in the six-second horizon. The diagnostic cannot establish fault or avoidability. All 419 internal test plans with contact count toward the main score.
+
+The benchmark writes these fields in `by_command.<command>.paired_contacts` in `metrics.json`. A missing median is stored as `null` when no plan has contact. Scenes may contribute to several commands. See the [published aggregates](../results/metrics.json) for both splits.
+
 ### Effect of heading alignment
 
 We scored the same routes with and without heading alignment. Network outputs, speed choices, maps, masks and obstacle geometry stayed fixed. Across 4,576 internal test examples, alignment removed 24 contacts and introduced 10. The net reduction was 14 plans, with six fewer contacts in lane following, four fewer for straight commands and four fewer on right turns. Left turns and stops had the same contact counts. The mean final error on left turns increased slightly from 5.008 to 5.013 m.

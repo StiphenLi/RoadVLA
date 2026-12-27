@@ -53,6 +53,22 @@ class TableTests(unittest.TestCase):
             CommandTable.build(enc.eval(), tok, ["a", "b"], 2, "cpu")
 
 
+class PairedContactTests(unittest.TestCase):
+    def test_paired_outcomes_and_time_across_overlapping_windows(self):
+        rows = [
+            dict(scene=scene, planner=dict(first=p), ref=dict(first=r))
+            for scene, p, r in [("a", 0, 0), ("a", 2, 0), ("a", 5, 4), ("b", 0, 1)]
+        ]
+        pairs = benchmark_release.paired_contacts(rows, tick_seconds=0.1)
+        for key in ("plan_only", "reference_only", "both", "neither"):
+            self.assertEqual(pairs[key], 1)
+        self.assertEqual(pairs["scenes_with_plan_contact"], 1)
+        self.assertAlmostEqual(pairs["median_first_plan_contact_s"], 0.35)
+        clean = benchmark_release.paired_contacts(rows[:1], tick_seconds=0.1)
+        self.assertIsNone(clean["median_first_plan_contact_s"])
+        self.assertEqual(clean["scenes_with_plan_contact"], 0)
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

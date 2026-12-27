@@ -173,6 +173,18 @@ class TestExample(unittest.TestCase):
                 self.assertAlmostEqual(total / section["records"], section["planner"][key])
             for group in groups_by_command.values():
                 self.assertAlmostEqual(group["contacts"] / group["records"], group["rate"])
+                pairs = group["paired_contacts"]
+                self.assertEqual(pairs["plan_only"] + pairs["both"], group["contacts"])
+                self.assertEqual(
+                    pairs["reference_only"] + pairs["neither"] + group["contacts"], group["records"]
+                )
+            self.assertEqual(
+                sum(
+                    g["paired_contacts"]["reference_only"] + g["paired_contacts"]["both"]
+                    for g in groups_by_command.values()
+                ),
+                section["ref"]["contacts"],
+            )
             self.assertEqual(
                 section["map_guided"], sum(r["map_guided"] for r in groups_by_command.values())
             )

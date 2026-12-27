@@ -65,6 +65,24 @@ def score(c, b, xy, yaw):
     return [dict(zip(names, row, strict=True)) for row in mat.cpu().tolist()]
 
 
+def paired_contacts(rows, *, tick_seconds: float):
+    """Compare contact flags per observation, regardless of actor or contact time."""
+    planned = [r for r in rows if r["planner"]["first"] > 0]
+    shared = sum(r["ref"]["first"] > 0 for r in planned)
+    ref_only = sum(r["ref"]["first"] > 0 for r in rows) - shared
+    return {
+        "plan_only": len(planned) - shared,
+        "both": shared,
+        "reference_only": ref_only,
+        "neither": len(rows) - len(planned) - ref_only,
+        "scenes_with_plan_contact": len({r["scene"] for r in planned}),
+        "median_first_plan_contact_s": (
+            statistics.median(r["planner"]["first"] for r in planned) * tick_seconds
+            if planned else None
+        ),
+    }
+
+
 @torch.inference_mode()
 def run(output, checkpoint, device, split):
     start = time.perf_counter()
@@ -187,17 +205,20 @@ def run(output, checkpoint, device, split):
         q["rate"] = q["contacts"] / len(z)
         q["score"] = q["ade"] + 20 * q["rate"]
         summary[name] = q
+    tick = c.data.waypoint_interval / c.training.loss.collision_substeps
     summary["by_command"] = {}
     for command in sorted({r["command"] for r in rows}):
-        subset = [r["planner"] for r in rows if r["command"] == command]
+        examples = [r for r in rows if r["command"] == command]
+        subset = [r["planner"] for r in examples]
         contacts = sum(v["first"] > 0 for v in subset)
         summary["by_command"][command] = dict(
             records=len(subset),
-            map_guided=sum(r["map_guided"] for r in rows if r["command"] == command),
+            map_guided=sum(r["map_guided"] for r in examples),
             contacts=contacts,
             rate=contacts / len(subset),
             ade=statistics.mean(v["ade"] for v in subset),
             fde=statistics.mean(v["fde"] for v in subset),
+            paired_contacts=paired_contacts(examples, tick_seconds=tick),
         )
     with (output / "metrics.json").open("x", encoding="utf8") as f:
         json.dump(summary, f, indent=2, allow_nan=False)

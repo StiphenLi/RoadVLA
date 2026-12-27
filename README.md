@@ -35,6 +35,8 @@ ADE averages position errors over valid waypoints. FDE measures error at the fin
 
 Lane guidance applied to **1,649 of 4,576** internal test plans. The test includes 650 turns. Of these, 37 of 302 left turns (12.25%) and 30 of 348 right turns (8.62%) had contact. Straight and stop commands bypass lane guidance. Every example remains in the results.
 
+In [paired checks against recorded motion](docs/EVALUATION.md#paired-contact-analysis), 310 test observations had contact only on the planned path and 109 had contact on both paths. Lane following and straight driving accounted for 246 of those 310 plan-only cases. All 419 plans with contact count toward the reported rate.
+
 These are open-loop measurements on a scene-disjoint split of trainval. The internal test set has been used for repeated development comparisons. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
 [Evaluation protocol and results by maneuver](docs/EVALUATION.md) · [Aggregate results as JSON](results/metrics.json)

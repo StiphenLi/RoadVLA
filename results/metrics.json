@@ -49,7 +49,15 @@
         "contacts": 77,
         "rate": 0.08881199538638986,
         "ade": 2.221279492118367,
-        "fde": 5.42852269164625
+        "fde": 5.42852269164625,
+        "paired_contacts": {
+          "plan_only": 77,
+          "both": 0,
+          "reference_only": 3,
+          "neither": 787,
+          "scenes_with_plan_contact": 30,
+          "median_first_plan_contact_s": 4.4
+        }
       },
       "go_straight": {
         "records": 2519,
@@ -57,7 +65,15 @@
         "contacts": 192,
         "rate": 0.07622072250893211,
         "ade": 1.9665184238087792,
-        "fde": 4.749574541583074
+        "fde": 4.749574541583074,
+        "paired_contacts": {
+          "plan_only": 174,
+          "both": 18,
+          "reference_only": 1,
+          "neither": 2326,
+          "scenes_with_plan_contact": 50,
+          "median_first_plan_contact_s": 4.5
+        }
       },
       "stop": {
         "records": 660,
@@ -65,7 +81,15 @@
         "contacts": 61,
         "rate": 0.09242424242424242,
         "ade": 0.028973035166016577,
-        "fde": 0.0760484911596447
+        "fde": 0.0760484911596447,
+        "paired_contacts": {
+          "plan_only": 0,
+          "both": 61,
+          "reference_only": 0,
+          "neither": 599,
+          "scenes_with_plan_contact": 3,
+          "median_first_plan_contact_s": 0.1
+        }
       },
       "turn_left": {
         "records": 255,
@@ -73,7 +97,15 @@
         "contacts": 14,
         "rate": 0.054901960784313725,
         "ade": 2.0979745288689933,
-        "fde": 5.013075817938821
+        "fde": 5.013075817938821,
+        "paired_contacts": {
+          "plan_only": 14,
+          "both": 0,
+          "reference_only": 0,
+          "neither": 241,
+          "scenes_with_plan_contact": 6,
+          "median_first_plan_contact_s": 4.55
+        }
       },
       "turn_right": {
         "records": 298,
@@ -81,7 +113,15 @@
         "contacts": 27,
         "rate": 0.09060402684563758,
         "ade": 1.8193166920002675,
-        "fde": 4.246292437633012
+        "fde": 4.246292437633012,
+        "paired_contacts": {
+          "plan_only": 27,
+          "both": 0,
+          "reference_only": 0,
+          "neither": 271,
+          "scenes_with_plan_contact": 11,
+          "median_first_plan_contact_s": 4.800000000000001
+        }
       }
     },
     "command_source": {
@@ -160,7 +200,15 @@
         "contacts": 135,
         "rate": 0.12581547064305684,
         "ade": 2.429658023808898,
-        "fde": 5.840750435462702
+        "fde": 5.840750435462702,
+        "paired_contacts": {
+          "plan_only": 127,
+          "both": 8,
+          "reference_only": 3,
+          "neither": 935,
+          "scenes_with_plan_contact": 30,
+          "median_first_plan_contact_s": 4.4
+        }
       },
       "go_straight": {
         "records": 2239,
@@ -168,7 +216,15 @@
         "contacts": 123,
         "rate": 0.05493523894595802,
         "ade": 1.854853340306882,
-        "fde": 4.371031865008365
+        "fde": 4.371031865008365,
+        "paired_contacts": {
+          "plan_only": 119,
+          "both": 4,
+          "reference_only": 8,
+          "neither": 2108,
+          "scenes_with_plan_contact": 45,
+          "median_first_plan_contact_s": 4.6000000000000005
+        }
       },
       "stop": {
         "records": 614,
@@ -176,7 +232,15 @@
         "contacts": 94,
         "rate": 0.15309446254071662,
         "ade": 0.02845822005340971,
-        "fde": 0.05520290974180428
+        "fde": 0.05520290974180428,
+        "paired_contacts": {
+          "plan_only": 6,
+          "both": 88,
+          "reference_only": 1,
+          "neither": 519,
+          "scenes_with_plan_contact": 5,
+          "median_first_plan_contact_s": 0.1
+        }
       },
       "turn_left": {
         "records": 302,
@@ -184,7 +248,15 @@
         "contacts": 37,
         "rate": 0.12251655629139073,
         "ade": 2.138273230056889,
-        "fde": 5.013098313368314
+        "fde": 5.013098313368314,
+        "paired_contacts": {
+          "plan_only": 28,
+          "both": 9,
+          "reference_only": 0,
+          "neither": 265,
+          "scenes_with_plan_contact": 11,
+          "median_first_plan_contact_s": 2.5
+        }
       },
       "turn_right": {
         "records": 348,
@@ -192,7 +264,15 @@
         "contacts": 30,
         "rate": 0.08620689655172414,
         "ade": 2.071615411525314,
-        "fde": 4.658731335559967
+        "fde": 4.658731335559967,
+        "paired_contacts": {
+          "plan_only": 30,
+          "both": 0,
+          "reference_only": 0,
+          "neither": 318,
+          "scenes_with_plan_contact": 9,
+          "median_first_plan_contact_s": 5.15
+        }
       }
     },
     "command_source": {
