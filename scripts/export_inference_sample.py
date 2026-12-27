@@ -14,7 +14,12 @@ from utils.serialization import atomic_write_json
 
 def export_sample(config, split: str, index: int, output: str | Path):
     manifest = resolve_project_path(getattr(config.data, f"{split}_manifest"))
-    record = read_manifest(manifest)[index]
+    records = read_manifest(manifest)
+    if not 0 <= index < len(records):
+        raise IndexError("Select a record in the specified split")
+    record = records[index]
+    has_history = any(r.scene_token == record.scene_token and r.timestamp_us < record.timestamp_us
+                      for r in records[:index])
     if not config.data.cameras:
         raise ValueError("This exporter requires a multi-camera profile")
     views = {}
@@ -29,7 +34,7 @@ def export_sample(config, split: str, index: int, output: str | Path):
         "ego_pose": {"x": ego.translation_global[0], "y": ego.translation_global[1],
                      "heading_radians": quaternion_yaw(ego.rotation_global)},
         "ego_state": {"speed_mps": ego.speed_mps, "acceleration_mps2": ego.acceleration_mps2,
-                      "yaw_rate_rps": ego.yaw_rate_rps},
+                      "yaw_rate_rps": ego.yaw_rate_rps, "has_history": has_history},
     }
     atomic_write_json(output, payload)
     return payload

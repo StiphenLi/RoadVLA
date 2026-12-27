@@ -6,6 +6,8 @@ import argparse
 import os
 from pathlib import Path
 
+from models.revisions import REVISIONS
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -34,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Downloading {model} ...")
         path = snapshot_download(
             repo_id=model,
+            revision=REVISIONS.get(model),
             cache_dir=str(args.cache_dir) if args.cache_dir else None,
             token=token,
         )
@@ -43,4 +46,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

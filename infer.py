@@ -125,7 +125,17 @@ def run_inference(
             ego_state=ego_state,
             camera_geometry=camera_geometry,
         )
-    trajectory = output.trajectory[0].float().cpu()
+    speed_adjusted = Path(checkpoint_path).suffix == ".safetensors"
+    if speed_adjusted:
+        from models.speed_adjust import adjust_speed
+        history = state.get("has_history", False)
+        if not isinstance(history, bool):
+            raise ValueError("ego_state.has_history must be a boolean")
+        plan = adjust_speed(output.trajectory,output.yaw,output.speed,ego_state[:,0],[history])
+        trajectory, yaw, speed = plan.trajectory[0].cpu(), plan.yaw[0].cpu(), plan.speed[0].cpu()
+    else:
+        trajectory = output.trajectory[0].float().cpu()
+        yaw, speed = output.yaw[0].float().cpu(), output.speed[0].float().cpu()
     result: dict[str, object] = {
         "image": str(Path(image_path).resolve()),
         "views": view_paths,
@@ -145,12 +155,16 @@ def run_inference(
                 "time": (index + 1) * config.data.waypoint_interval,
                 "x": float(point[0]),
                 "y": float(point[1]),
-                "yaw": float(output.yaw[0, index].float().cpu()),
-                "speed": float(output.speed[0, index].float().cpu()),
+                "yaw": float(yaw[index]),
+                "speed": float(speed[index]),
             }
             for index, point in enumerate(trajectory)
         ],
     }
+    if speed_adjusted:
+        result["experimental_speed_adjustment"] = bool(plan.active[0])
+        result["heading_hold_mps"] = 0.1
+        return result
     if output.log_std is not None:
         result["trajectory_std"] = torch.exp(output.log_std[0].float()).cpu().tolist()
     if output.controls is not None:

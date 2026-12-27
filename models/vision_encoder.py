@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
+from models.revisions import REVISIONS
 from utils.config import VisionConfig
 
 
@@ -72,7 +73,7 @@ class SiglipVisionEncoder(nn.Module):
             from transformers import SiglipVisionModel
         except ImportError as error:
             raise RuntimeError("transformers with SigLIP support is required") from error
-        self.model = SiglipVisionModel.from_pretrained(config.name)
+        self.model = SiglipVisionModel.from_pretrained(config.name, revision=REVISIONS.get(config.name, 'main'))
         self.output_dim = int(self.model.config.hidden_size)
         if self.output_dim != config.output_dim:
             raise ValueError(
@@ -130,4 +131,3 @@ def build_vision_encoder(config: VisionConfig) -> nn.Module:
     if config.backend == "siglip":
         return SiglipVisionEncoder(config)
     raise ValueError(f"Unsupported vision backend: {config.backend}")
-

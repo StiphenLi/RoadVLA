@@ -9,6 +9,7 @@ from pathlib import Path
 
 import torch
 
+from models.revisions import REVISIONS
 from utils.config import LanguageConfig
 
 
@@ -79,6 +80,7 @@ class QwenTokenizerAdapter:
             raise RuntimeError("transformers is required for the Qwen tokenizer") from error
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
+            revision=REVISIONS.get(model_name),
             trust_remote_code=trust_remote_code,
             use_fast=True,
         )
@@ -119,4 +121,3 @@ def build_tokenizer(config: LanguageConfig):
     if config.backend == "qwen":
         return QwenTokenizerAdapter(config.name, trust_remote_code=config.trust_remote_code)
     raise ValueError(f"Unsupported language tokenizer backend: {config.backend}")
-

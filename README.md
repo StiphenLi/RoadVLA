@@ -1,80 +1,131 @@
 # RoadVLA
 
-RoadVLA is a research pipeline for **six-camera, command-conditioned ego trajectory planning** on nuScenes. The main profile takes the six surrounding camera views, their calibration, a navigation command and the current vehicle state. It predicts twelve ego-frame waypoints over six seconds.
+**Six cameras · One navigation command · A six-second trajectory**
 
-The repository includes data download and verification, preprocessing, shared SigLIP visual encoding, Qwen text encoding, multi-view fusion, trajectory and collision losses, training/resume, evaluation and inference. **The surround model has no published training results or trained checkpoint yet. Run the training and evaluation yourself.** The older release is a separate single-camera model.
+RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navigation command and the vehicle's current motion. It combines a shared SigLIP vision encoder with Qwen2.5 and a trajectory decoder trained with collision supervision on **nuScenes v1.0-trainval**.
 
-- [Installation and training](docs/TRAINING.md)
-- [Data, cameras and command supervision](docs/DATASET.md)
-- [Architecture and mathematical objectives](docs/ARCHITECTURE.md)
-- [Inference with your own command](docs/INFERENCE.md)
-- [Evaluation protocol](docs/EVALUATION.md)
-- [Model card and scope](docs/MODEL_CARD.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
-- [Historical single-camera checkpoint](docs/LEGACY_CHECKPOINT.md)
+[Install](#install) · [Run the example](#run-the-example) · [Prepare nuScenes](#prepare-nuscenes) · [Train](#train) · [Evaluate](#evaluate) · [Model card](docs/MODEL_CARD.md)
 
-## Main workflow
+## A right turn in CARLA
 
-Run commands from the cloned repository root. Use Python 3.11 and an appropriate NVIDIA PyTorch installation for long training. CPU is supported for development tests; GPU memory demand must be measured with the real-batch preflight.
+![Six synchronized CARLA views with the predicted trajectory for a right turn](examples/carla/overview.png)
 
-### Windows PowerShell
+At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **34.27 m forward and 20.28 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
 
-```powershell
-git clone https://github.com/StiphenLi/RoadVLA.git
-Set-Location RoadVLA
-powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
-$python = '.\.venv\Scripts\python.exe'
-& $python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives --cameras all
-& $python -m dataset.download_nuscenes_maps --root data/nuscenes
-& $python -m dataset.download_nuscenes_trainval --root data/nuscenes --cameras all --verify-only
-& $python -m dataset.preprocess_nuscenes --config configs/surround.yaml
-& $python -m scripts.download_models
-& $python scripts/verify_setup.py --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models
-& $python -u train.py --config configs/surround.yaml
-& $python -u evaluate.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --split test --device cuda
-```
+The front camera shows a red light. The prediction continues forward. This is a single open-loop prediction and illustrates a failure to stop. No controller executed this path. Use RoadVLA for research only.
 
-Run these stages in order and stop if a command fails. The setup script stops on installation errors; stop subsequent commands if any stage fails.
+[Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 predicted points](examples/carla/prediction.json)
 
-### Linux
+## Results
 
-```bash
+The selected **epoch 10** checkpoint uses heading stabilization at low speed and a short correction based on measured speed. Both rows use the same weights and the same postprocessing rules.
+
+| RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
+|---|---:|---:|---:|---:|---:|
+| Validation | 128 | 4,599 | 2.287 m | 5.324 m | 587 / 4,599 **(12.76%)** |
+| Internal test | 127 | 4,576 | 2.342 m | 5.375 m | 656 / 4,576 **(14.34%)** |
+
+ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if its vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The test rate fell from 17.48% before postprocessing to 14.34%. The same check flags 2.64% of recorded test trajectories.
+
+These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
+
+[Evaluation protocol and maneuver breakdown](docs/EVALUATION.md) · [Aggregate results as JSON](results/metrics.json)
+
+## Install
+
+Use Git, [Git LFS](https://git-lfs.com/) and **Python 3.11**. Run commands from the repository root after cloning. The tested CUDA environment uses PyTorch 2.8.0 and torchvision 0.23.0 with CUDA 12.8.
+
+```sh
+git lfs install
 git clone https://github.com/StiphenLi/RoadVLA.git
 cd RoadVLA
+```
+
+**Windows PowerShell** with Python 3.11 on PATH or in the active Conda environment
+
+```powershell
+.\scripts\setup.ps1 -Python (Get-Command python.exe).Source -Torch cu128
+.\.venv\Scripts\Activate.ps1
+```
+
+**Linux**
+
+```bash
 PYTHON_BIN=python3.11 bash scripts/setup.sh
 source .venv/bin/activate
+```
+
+Both scripts create `.venv` and install the project, nuScenes tools, training dependencies and quality checks. For Conda, a CPU installation, custom cache locations or a manual installation, see [Installation](docs/INSTALLATION.md).
+
+Download the pinned SigLIP and Qwen backbones once. Check the single Git LFS checkpoint against its SHA-256 digest.
+
+```sh
+python -m scripts.download_models
+python -m scripts.download_published_checkpoint
+python -m pip check
+```
+
+## Run the example
+
+The included CARLA snapshot works without a simulator or a nuScenes download. The model automatically selects the available device. Use `--device cuda` to require CUDA.
+
+```sh
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround-e10.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
+python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
+```
+
+Open `outputs/example.png` or inspect `outputs/example.json`. See [Inference](docs/INFERENCE.md) to supply your own observations or capture another CARLA frame.
+
+## Prepare nuScenes
+
+Training and benchmarking require the **full trainval split, all six cameras and map expansion**. Register at [nuScenes](https://www.nuscenes.org/nuscenes#download) and accept the [dataset terms](https://www.nuscenes.org/terms-of-use) before downloading. The repository distributes no nuScenes files.
+
+```sh
 python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives --cameras all
 python -m dataset.download_nuscenes_maps --root data/nuscenes
 python -m dataset.download_nuscenes_trainval --root data/nuscenes --cameras all --verify-only
+python -m dataset.download_nuscenes_maps --root data/nuscenes --verify-only
+```
+
+The downloader transfers all ten blob archives sequentially, extracts the camera keyframes and removes each completed archive by default. Repeat the same command after an interruption. Expect **204,894 camera keyframes**. See the [dataset guide](docs/DATASET.md) for storage planning and manual access.
+
+```sh
 python -m dataset.preprocess_nuscenes --config configs/surround.yaml
-python -m scripts.download_models
-python scripts/verify_setup.py --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models
-python -u train.py --config configs/surround.yaml
-python -u evaluate.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --split test --device cuda
+python -m scripts.verify_setup --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models
 ```
 
-The official downloader processes all ten blob archives and retains all six camera keyframe folders. **Selective extraction reduces stored data, not the official archive download volume. A CAM_FRONT-only mirror is insufficient.** Review the [nuScenes terms](https://www.nuscenes.org/terms-of-use) before downloading. Raw LiDAR, radar and sweeps are not needed by this model.
+Preprocessing produced 21,376 training examples, 4,599 validation examples and 4,576 internal test examples across 850 scenes. Keep all data under `data/` and run artifacts under `outputs/`.
 
-For a smaller real-data check, use nuScenes mini and `configs/surround_mini.yaml`; see [training](docs/TRAINING.md). Do not mistake a mini run for training on all trainval scenes.
+## Train
 
-## What collision-aware means here
+The following single-GPU recipe uses an effective batch of eight and a ten-epoch budget. It trains a new model from the pinned backbones. Use the [training guide](docs/TRAINING.md) for smaller physical batches, resuming and checkpoint selection.
 
-Training penalizes overlap/proximity between the predicted ego footprint and annotated future obstacle footprints. Evaluation measures sampled-time oriented-box collisions, annotation coverage, command compliance and progression, alongside ADE/FDE. Future obstacle boxes and the future ego trajectory are **supervision only**; the policy receives current observations and the command.
-
-This implementation is an offline research planner. It does not contain a closed-loop simulator, a dedicated obstacle tracker/predictor, a drivable-area loss or an emergency controller. Six cameras and a collision objective do not establish collision-free driving. The [evaluation guide](docs/EVALUATION.md) explains what can be measured and what still needs closed-loop experiments.
-
-## Command-conditioned learning
-
-If a recording turns right, its training command is right and its target is that recorded right turn. The main profile derives a coarse maneuver label from the recording and explicitly marks it `trajectory_oracle`. At inference you supply the command; no future trajectory is required. Do not change a training command to left while keeping a right-turn target. Do not evaluate a requested left turn against a recorded right turn using ADE/FDE.
-
-## Development checks
-
-```bash
-python -m ruff check .
-python -m mypy .
-python -m unittest discover -s tests -v
+```sh
+python -u train.py --config configs/surround.yaml --set data.batch_size=8 --set data.num_workers=2 --set training.gradient_accumulation_steps=1 --set training.epochs=10 --set training.early_stopping_patience=10
 ```
 
-Offline tests use fixtures and small randomly initialized networks. They exercise six-view inputs, collision geometry and gradients, checkpoint migration, preprocessing and the training/evaluation/inference lifecycle. They do not replace a real-data GPU preflight or the long training run.
+## Evaluate
 
-Code: [Apache-2.0](LICENSE). Dataset and any imagery remain subject to [nuScenes terms](https://www.nuscenes.org/terms-of-use); pretrained backbones have their own [licenses](docs/MODEL_CARD.md).
+To reproduce the reported metrics with the distributed weights, use the paired benchmark. It runs the model once per batch and scores the raw plan, heading stabilization, the released plan and the logged reference.
+
+```sh
+python -m scripts.benchmark_release --split val --device cuda --output outputs/release-val
+python -m scripts.benchmark_release --split test --device cuda --output outputs/release-test
+```
+
+Each command requires a fresh output directory. Read `metrics.json` for the summary. Keep the per-example `paired.jsonl` local. Use [the standard evaluator](docs/EVALUATION.md) for your own training checkpoints.
+
+## Documentation
+
+| Guide | Contents |
+|---|---|
+| [Installation](docs/INSTALLATION.md) | Python, GPU dependencies, caches and tests |
+| [Data](docs/DATASET.md) | Access, extraction, calibration and command labels |
+| [Architecture](docs/ARCHITECTURE.md) | Fusion, losses and vehicle geometry |
+| [Training](docs/TRAINING.md) | Batch sizing, monitoring and resuming |
+| [Evaluation](docs/EVALUATION.md) | Metrics, ablations and limitations |
+| [Inference](docs/INFERENCE.md) | Input schema, commands and CARLA capture |
+| [Model card](docs/MODEL_CARD.md) | Weights, provenance and intended use |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Setup, cache and data issues |
+
+RoadVLA source code is licensed under [Apache 2.0](LICENSE). nuScenes, the upstream pretrained models and CARLA assets have their own terms.

@@ -1,0 +1,186 @@
+"""Reproduce the paired validation or test benchmark with the E10 release."""
+
+import argparse
+import collections
+import hashlib
+import json
+import statistics
+import time
+from pathlib import Path
+
+import torch
+
+from dataset.nuscenes_dataset import build_dataloader, build_dataset
+from evaluation.metrics import compute_batch_metrics
+from models.collision import sampled_collision_geometry
+from models.planner import VERSION, WEIGHTS, Planner
+from utils.device import move_to_device
+from utils.paths import resolve_project_path
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(8 * 1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def score(c, b, xy, yaw):
+    valid = b["trajectory_mask"].bool()
+    gap, mask, covered = sampled_collision_geometry(
+        xy,
+        yaw,
+        b["obstacle_boxes"],
+        b["obstacle_mask"],
+        b["obstacle_observation_mask"],
+        valid,
+        c.training.loss,
+    )
+    hits = ((gap <= 0) & mask).any(1)
+    if not covered.any(1).all():
+        raise ValueError("Uncovered sample")
+    first = torch.where(hits.any(1), hits.int().argmax(1) + 1, 0)
+    metrics = compute_batch_metrics(xy, b["trajectory"].float(), valid, waypoint_interval=0.5)
+    delta = torch.diff(xy, dim=1, prepend=torch.zeros_like(xy[:, :1]))
+    travel = (delta.norm(dim=-1) * valid).sum(-1)
+    names = ("first", "hits", "covered", "ade", "fde", "travel", "miss", "lateral", "longitudinal")
+    mat = torch.stack(
+        (
+            first,
+            hits.sum(1),
+            covered.sum(1),
+            metrics.ade,
+            metrics.fde,
+            travel,
+            metrics.miss,
+            metrics.lateral_mae,
+            metrics.longitudinal_mae,
+        ),
+        dim=1,
+    )
+    return [dict(zip(names, row, strict=True)) for row in mat.cpu().tolist()]
+
+
+@torch.inference_mode()
+def run(output, checkpoint, device, split):
+    start = time.perf_counter()
+    output.mkdir(parents=True, exist_ok=False)
+
+    def log(*args):
+        print(round(time.perf_counter() - start, 1), *args, flush=True)
+
+    path = resolve_project_path(checkpoint)
+    sha = digest(path)
+    log("E10 checkpoint", sha)
+    torch.manual_seed(42)
+    model = Planner(path, device)
+    c = model.c
+    ds = build_dataset(c.data, split, False)
+    dl = build_dataloader(ds, model.tokenizer, c.data, False)
+    count, scenes = (4576, 127) if split == "test" else (4599, 128)
+    if len(ds) != count:
+        raise RuntimeError(f"Expected {count} examples in {split}")
+    times: dict[str, int] = {}
+    ids = set()
+    rows = []
+    log("Starting", len(ds), split + " examples")
+    with (output / "paired.jsonl").open("x", encoding="utf8") as f:
+        for n, raw in enumerate(dl, 1):
+            history = []
+            for m in raw["metadata"]:
+                scene = m["scene_token"]
+                stamp = m["timestamp_us"]
+                if scene in times and times[scene] >= stamp:
+                    raise ValueError("non chronological")
+                history.append(scene in times)
+                times[scene] = stamp
+            b = move_to_device(raw, model.device)
+            plans = model.plan(b, history)
+            stats = {name: score(c, b, p.trajectory, p.yaw) for name, p in plans.items()}
+            stats["ref"] = score(c, b, b["trajectory"].float(), b["trajectory_yaw"].float())
+            for j, rid in enumerate(raw["record_ids"]):
+                if rid in ids:
+                    raise ValueError("duplicate ID")
+                ids.add(rid)
+                r = dict(
+                    id=rid,
+                    scene=raw["metadata"][j]["scene_token"],
+                    command=raw["command_types"][j],
+                    source=raw["command_sources"][j],
+                    active=bool(plans["speed"].active[j]),
+                    history=history[j],
+                    **{k: v[j] for k, v in stats.items()},
+                )
+                rows.append(r)
+                f.write(json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n")
+            if n in (1, 20, len(dl)) or n % 100 == 0:
+                f.flush()
+                log(
+                    split,
+                    n,
+                    "/",
+                    len(dl),
+                    "rows",
+                    len(rows),
+                    "GPU peak GiB",
+                    round(
+                        torch.cuda.max_memory_allocated() / 1024**3
+                        if model.device.type == "cuda"
+                        else 0,
+                        2,
+                    ),
+                )
+    if len(times) != scenes or len(ids) != count:
+        raise ValueError("Incomplete split")
+    summary = dict(
+        version=VERSION,
+        checkpoint=path.name,
+        sha256=sha,
+        split=split,
+        manifest_sha256=digest(resolve_project_path(getattr(c.data, split + "_manifest"))),
+        records=len(rows),
+        scenes=len(times),
+        command_source=dict(collections.Counter(r["source"] for r in rows)),
+        active=sum(r["active"] for r in rows),
+        seconds=time.perf_counter() - start,
+        precision=str(model.dtype),
+    )
+    for name in ("raw", "held", "speed", "ref"):
+        z = [r[name] for r in rows]
+        q = {
+            k: statistics.mean(v[k] for v in z)
+            for k in ("ade", "fde", "travel", "miss", "lateral", "longitudinal")
+        }
+        q.update(
+            contacts=sum(v["first"] > 0 for v in z),
+            instants=sum(v["hits"] for v in z),
+            step_rate=statistics.mean(v["hits"] / v["covered"] for v in z),
+        )
+        q["rate"] = q["contacts"] / len(z)
+        q["score"] = q["ade"] + 20 * q["rate"]
+        summary[name] = q
+    summary["speed_by_command"] = {}
+    for command in sorted({r["command"] for r in rows}):
+        subset = [r["speed"] for r in rows if r["command"] == command]
+        contacts = sum(v["first"] > 0 for v in subset)
+        summary["speed_by_command"][command] = dict(
+            records=len(subset),
+            contacts=contacts,
+            rate=contacts / len(subset),
+            ade=statistics.mean(v["ade"] for v in subset),
+            fde=statistics.mean(v["fde"] for v in subset),
+        )
+    with (output / "metrics.json").open("x", encoding="utf8") as f:
+        json.dump(summary, f, indent=2, allow_nan=False)
+    log("COMPLETE", [(k, summary[k]["contacts"]) for k in ("raw", "held", "speed", "ref")])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--output", type=Path, default=Path("outputs/release-test"))
+    p.add_argument("--checkpoint", type=Path, default=WEIGHTS)
+    p.add_argument("--device", default="auto")
+    p.add_argument("--split", choices=["val", "test"], default="test")
+    args = p.parse_args()
+    run(args.output, args.checkpoint, args.device, args.split)

@@ -8,6 +8,7 @@ from typing import Any, cast
 import torch
 from torch import nn
 
+from models.revisions import REVISIONS
 from utils.config import LanguageConfig
 
 
@@ -81,6 +82,7 @@ class QwenLanguageEncoder(nn.Module):
             raise RuntimeError("transformers is required for the Qwen language encoder") from error
         self.model: Any = AutoModelForCausalLM.from_pretrained(
             config.name,
+            revision=REVISIONS.get(config.name),
             trust_remote_code=config.trust_remote_code,
             torch_dtype="auto",
         )

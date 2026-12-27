@@ -73,4 +73,6 @@ planning_score = validation_ADE + 20 * validation_collision_rate
 
 Collision rate is a fraction in [0,1]; 20 is an explicit configurable scalarization coefficient with metre units. It is not a proven optimum. Inspect FDE, progress, command compliance, collision coverage and ground-truth collision rate before interpreting the selected checkpoint. Alternative weights must be chosen on validation, never on the internal test set.
 
+The released checkpoint also applies a heading hold and measured-speed adjustment during inference. The geometry correction is outside the training graph. See [the postprocessing rules](EVALUATION.md#what-the-corrections-change).
+
 See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for commands.

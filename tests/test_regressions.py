@@ -29,10 +29,12 @@ from utils.config import ActionHeadConfig, ExperimentConfig, LanguageConfig, loa
 
 class RegressionTests(unittest.TestCase):
     def test_shipped_configs_validate(self):
-        for name in ['base', 'mini', 'trainval', 'lora', 'trainval_lora']:
-            with self.subTest(config=name):
-                self.assertEqual(load_config(f'configs/{name}.yaml').model.action_head.delta_parameterization,
-                                 'signed')
+        configs = sorted(Path("configs").glob("*.yaml"))
+        self.assertTrue({"base", "trainval", "surround"} <= {path.stem for path in configs})
+        for path in configs:
+            with self.subTest(config=path.name):
+                config = load_config(path)
+                self.assertEqual(config.model.action_head.delta_parameterization, "signed")
 
     def test_legacy_checkpoint_requires_explicit_legacy_mode(self):
         config = ExperimentConfig()

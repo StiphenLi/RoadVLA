@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roadvla"
-version = "0.2.0"
+version = "0.3.0"
 description = "Six-camera command-conditioned ego planning with collision supervision"
 readme = "README.md"
 requires-python = ">=3.10"

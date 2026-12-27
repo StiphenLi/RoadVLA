@@ -1,6 +1,10 @@
 # Troubleshooting
 
-- **Repository path does not exist.** Clone first, then run commands from that actual folder. Do not copy another user's absolute Windows path. Set `$python = '.\\.venv\\Scripts\\python.exe'` after environment creation.
+- **The checkpoint is a small text file.** Install Git LFS, run `git lfs install` and then `python -m scripts.download_published_checkpoint` from the clone. A source archive may contain just a pointer.
+- **Full model fingerprint mismatch.** Verify the checkpoint digest and fetch the pinned model revisions with `python -m scripts.download_models`. Check the [reference environment](INSTALLATION.md) and keep the backbone identifiers unchanged.
+- **Benchmark directory already exists.** Choose a new `--output` value for each run. Existing results are preserved.
+
+- **Repository path does not exist.** Clone first, then run commands from that actual folder. Do not copy another user's absolute Windows path. Set `$python = '.\.venv\Scripts\python.exe'` after environment creation.
 - **Python or CUDA is unavailable.** Install Python 3.11, run the setup script and verify the selected interpreter. Install a matching NVIDIA torch/torchvision pair for your driver. CPU installation supports tests, not a practical long training run.
 - **Missing CAM_BACK or another camera.** A front-only download cannot run the surround profile. Use the official downloader with `--cameras all`, verify all views and regenerate surround manifests.
 - **Missing calibration/collision targets.** Old manifests remain usable for old profiles only. Run preprocessing with `configs/surround.yaml`. Use `--overwrite` only when intentionally regenerating existing manifests.

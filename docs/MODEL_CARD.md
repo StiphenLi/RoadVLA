@@ -1,25 +1,29 @@
-# RoadVLA surround collision-aware model card
+# RoadVLA surround model card
 
-## Status
+## Artifact
 
-This is the training/inference implementation for a new six-camera research model. **No trained surround checkpoint or measured surround results are published.** The user must run the real-data preflight, train and evaluate. Offline test fixtures do not establish model quality.
+| Property | Value |
+|---|---|
+| Checkpoint | [roadvla-surround-e10.safetensors](../checkpoints/roadvla-surround-e10.safetensors) |
+| Format | SafeTensors, 248,858,468 bytes, stored via Git LFS |
+| SHA-256 | `0a943ea60b6024bb6f0179213b831c2730e7715dbee7dca0521213550f86ddf7` |
+| Epoch and optimizer step | 10 and 26,720 |
+| Parameters | 619,299,719 total, 62,208,391 trained |
+| Vision tower | [SigLIP base patch16 224](https://huggingface.co/google/siglip-base-patch16-224/tree/7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed) |
+| Language model | [Qwen2.5 0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775) |
 
-The historical `trainval-balanced-v1` release uses one front camera and no collision objective. It is not a ready-to-use surround model. See [legacy checkpoint](LEGACY_CHECKPOINT.md) for compatible use or explicit weight initialization.
+The file contains the trained parameters and configuration metadata. The loader reconstructs frozen parameters from [pinned backbone revisions](../models/revisions.py), checks the set of trained keys and verifies the fingerprint of the complete model before inference. The reconstructed tensor state matched the training checkpoint at export. The release excludes optimizer state and training examples.
 
-## Interface and training
+## Inputs and supervision
 
-Inputs: six calibrated RGB views, current ego state/pose and one navigation command. Output: twelve XY waypoints, derived heading/speed, optional uncertainty and auxiliary controls, over six seconds in the fixed current ego frame.
+The model takes six RGB images resized to 224 × 224, calibration and timing, an English navigation instruction, ego pose and motion. It outputs 12 ego-frame waypoints over six seconds. The released inference path stabilizes near-stationary headings and uses measured speed when history is available. See [inference](INFERENCE.md).
 
-The shared visual backbone is [SigLIP base](https://huggingface.co/google/siglip-base-patch16-224). The language backbone is [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct). Learned camera identity/calibration features and Perceiver fusion connect them to a continuous trajectory head.
+Training used 21,376 records from 595 scenes of nuScenes trainval. The loss combines trajectory imitation and geometric supervision against annotated obstacle tracks. Map inputs and future obstacle boxes are absent from inference. The recorded maneuver supplies the command during the benchmark.
 
-The main profile uses nuScenes trainval with disjoint internal scene splits, coarse recorded-maneuver commands and future obstacle boxes for loss/evaluation only. This is imitation conditioned on the supplied maneuver. It does not independently infer the desired navigation route.
+## Performance and intended use
 
-## Intended use and limitations
+The selected validation contact rate was **12.76%**. On the internal test split, **14.34%** of planned trajectories overlapped an annotated obstacle at least once. ADE was **2.342 m** and FDE was **5.375 m**. See the [full evaluation](EVALUATION.md) and [machine-readable results](../results/metrics.json).
 
-Intended for offline planning research and subsequent simulation experiments. Collision supervision uses sampled-time planar annotated footprints, with configurable dimensions and masks. It does not cover every object, continuous time, road legality or reactions of other agents.
+This model is for offline research on command-conditioned imitation. The experiment does not establish real-time feasibility, traffic-rule compliance, route selection, closed-loop reliability or safety. Turning commands have substantially higher test contact rates than straight commands. The simulator example shows motion through a red-light approach. Do not connect the model to a real vehicle.
 
-No explicit surround depth/BEV reconstruction, temporal video encoder, learned object tracker/predictor, drivable-area objective, runtime collision filter, closed-loop simulator or emergency controller is included. Six views improve available coverage but their benefit must be demonstrated by training and evaluation. The model is not certified for real-vehicle control.
-
-## Licenses
-
-RoadVLA source code is [Apache-2.0](../LICENSE). Review [nuScenes terms](https://www.nuscenes.org/terms-of-use) for data/imagery, and each upstream backbone's model card/license before using or distributing weights. Historical example images are not results for the new model and remain subject to their original dataset terms. Do not upload datasets or multi-gigabyte checkpoints into ordinary Git history.
+See the [dataset terms](https://www.nuscenes.org/terms-of-use) and linked upstream model cards before use or redistribution. The [Apache 2.0 license](../LICENSE) covers the project code.

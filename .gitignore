@@ -20,18 +20,23 @@ venv/
 
 # Runtime artifacts
 outputs/
-checkpoints/
+checkpoints/*
 runs/
 wandb/
 *.log
 
 # Large datasets and downloaded weights
 datasets/
+/data/
+*.tgz
+*.rar
+*.7z
+*.zip
+*.tar
+*.tar.gz
+.env
+.env.*
 environment-resolved.txt
-data/nuscenes/
-data/nuscenes-archives/
-data/processed/
-data/cache/
 models_cache/
 *.part
 *.aria2
@@ -39,8 +44,4 @@ models_cache/
 *.pth
 *.ckpt
 *.safetensors
-
-# Keep directory markers and documentation
-!data/.gitkeep
-!data/README.md
-
+!checkpoints/roadvla-surround-e10.safetensors

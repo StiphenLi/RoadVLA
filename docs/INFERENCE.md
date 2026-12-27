@@ -1,50 +1,55 @@
-# Inference with a navigation command
+# Six-camera inference
 
-Use a checkpoint trained for the same camera profile. The new surround model needs six calibrated views. The old release still needs one front image with its original profile; see [legacy checkpoint](LEGACY_CHECKPOINT.md).
+[Install the project](INSTALLATION.md) and cache the two pinned backbones. From the repository root, run the complete included example.
 
-## Export a usable surround input
-
-After preprocessing and training:
-
-```bash
-python -m scripts.export_inference_sample --config outputs/surround/resolved_config.yaml --split test --index 0 --output outputs/inference/views.json
-python infer.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --views outputs/inference/views.json --command turn_right --device cuda --output outputs/inference/right.json --visualization outputs/inference/right.png
+```sh
+python -m scripts.download_published_checkpoint --verify-only
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround-e10.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
+python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
 ```
 
-On PowerShell use `$python = '.\\.venv\\Scripts\\python.exe'` and replace `python` with `& $python`.
+The example was generated in CARLA 0.9.15, Town01, ClearNoon, spawn index 1, with six 800 × 450 RGB sensors. The saved frame is sufficient to reproduce inference. Exact floating-point values may vary by precision, GPU and software version.
 
-The export contains only current camera paths/calibration/timestamps and current/past-derived ego state. No future ego target, obstacle target, recorded command or scene description is exported. Choose your own command using `--command`, or supported French/English text using `--text "Turn left"`.
+![Calibrated synthetic input and predicted waypoints](../examples/carla/overview.png)
 
-## Custom input format
+The starting speed is 5.92 m/s. The predicted position at 2 s is 12.51 m forward and 2.03 m right. At 6 s it is 34.27 m forward and 20.28 m right. The red traffic light in the front view illustrates a limitation. The model generates a moving trajectory without stopping. The vehicle did not follow these commands.
 
-`--views` accepts a JSON object with:
+## Observation contract
 
-- `reference_timestamp_us`: reference ego-frame timestamp.
-- `views`: exactly the six names from the checkpoint's configured camera order. JSON key order is irrelevant; the model order is taken from configuration.
-- Each view: `image_path`, `timestamp_us`, `width`, `height`, a 3×3 `intrinsic` matrix and a 4×4 `ego_from_camera` rigid transform.
-- Optional `ego_pose`: global `x`, `y`, `heading_radians`.
-- Optional `ego_state`: `speed_mps`, `acceleration_mps2`, `yaw_rate_rps`.
+Use [views.json](../examples/carla/views.json) as a complete template. The keys in `views` must match `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT` and `CAM_BACK_RIGHT`.
 
-Relative image paths are resolved from the JSON's directory. Intrinsics describe the original image size. `ego_from_camera` maps that camera's coordinates to the common reference ego frame, including the capture-time ego motion. Do not substitute six identical calibrations or copy an unrelated vehicle's calibration. nuScenes preprocessing/export constructs these correctly.
+| Field | Meaning |
+|---|---|
+| `reference_timestamp_us` | Reference time in microseconds |
+| `ego_pose` | Global x, y in meters and counter-clockwise heading in radians |
+| `ego_state` | Current speed in m/s, acceleration in m/s² and yaw rate in rad/s |
+| `ego_state.has_history` | Boolean indicating a valid speed history. Omitted or false disables the speed correction. |
+| `image_path` | Absolute path or path relative to the JSON file |
+| `width`, `height`, `intrinsic` | Original resolution and 3 × 3 calibration matrix in pixels |
+| `timestamp_us` | Capture time on the same clock as the reference |
+| `ego_from_camera` | 4 × 4 rigid transform from camera coordinates to the reference ego frame |
 
-Use the exporter output as a complete schema example, then replace observations/calibration with your own measured values. Provide actual ego state; missing ego values default to zero for compatibility, which changes the planning condition. CLI `--ego-speed`, `--ego-x`, etc. override JSON values. Heading is radians; distances are metres.
+Choose one command from `turn_left`, `turn_right`, `go_straight`, `follow_lane` or `stop`. Alternatively pass `--text "Turn right"` without `--command`. Use the same input and a different command to inspect sensitivity. Recorded targets only describe the demonstrated route.
 
-Missing views, wrong calibration shapes and excessive capture-time offsets are errors. Captures are only approximately synchronized; camera pose compensation does not compensate moving actors. A sequence/video interface is not included.
+The [output JSON](../examples/carla/prediction.json) contains timestamped positions, yaw and speed. Coordinates remain fixed to the current ego pose. X points forward, Y points left and yaw increases counter-clockwise. The plot uses −Y horizontally. Corrected trajectories omit raw control and uncertainty estimates because the correction changes the underlying geometry.
 
-## Change the requested route
+## Export an observation from a local split
 
-Reuse the same current observations with different commands:
-
-```bash
-python infer.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --views outputs/inference/views.json --command turn_left --output outputs/inference/left.json
-python infer.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --views outputs/inference/views.json --command go_straight --output outputs/inference/straight.json
-python infer.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt --views outputs/inference/views.json --command turn_right --output outputs/inference/right.json
+```sh
+python -m scripts.export_inference_sample --config configs/surround.yaml --split test --index 0 --output outputs/views.json
 ```
 
-These are command-response probes, not three labeled trajectories. A command is meaningful only if the maneuver is feasible from the current road/vehicle state. Do not calculate ADE/FDE for all branches against one recorded continuation. The implementation supports command conditioning but does not guarantee obedience or feasibility; demonstrate those properties experimentally.
+Pass `--views outputs/views.json` to the inference command with a suitable navigation instruction. Keep exported local sample paths and images private.
 
-## Output and collision scope
+## Optional CARLA capture
 
-JSON contains twelve predicted ego-frame waypoints, heading/speed, command provenance and optional uncertainty/controls. +X is forward and +Y left. The visualization shows the reference front image and trajectory, not a projection into all six images.
+Use a separate environment matching your [CARLA 0.9.15 installation](https://carla.readthedocs.io/en/0.9.15/start_quickstart/). The capture client was tested on Windows with Python 3.10 and the matching CARLA API. It requires NumPy and Pillow. Set `CARLA_SERVER` to the full path of the direct `CarlaUE4-Win64-Shipping.exe` binary inside `CarlaUE4/Binaries/Win64`. Use a new output path.
 
-Inference does not require future ground-truth obstacle boxes. The training collision loss teaches from annotations; this pipeline does not separately estimate obstacle trajectories or certify/reject the prediction with an online collision filter. Do not interpret an inference JSON as a safety certificate. See [model card](MODEL_CARD.md).
+```powershell
+python -m pip install carla==0.9.15 numpy Pillow
+python -m scripts.carla_demo --server $env:CARLA_SERVER --spawn 1 --port 29340 --output outputs/carla
+```
+
+The helper starts a dedicated off-screen server on three unused ports, loads Town01, gives the vehicle initial velocity, captures one synchronized observation and closes its own server. It does not attach to a running CARLA session or apply model predictions to the vehicle. See [synchronous mode](https://carla.readthedocs.io/en/0.9.15/adv_synchrony_timestep/) and [camera coordinates](https://carla.readthedocs.io/en/0.9.15/tuto_G_bounding_boxes/).
+
+Back in the RoadVLA Python 3.11 environment, rerun inference with `--views outputs/carla/views.json`. To render the new result, give the same `--views` argument to `scripts.render_example` along with the new prediction file.

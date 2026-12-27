@@ -6,5 +6,4 @@ dependencies:
   - pip
 # After conda activate roadvla, install a matching torch/torchvision CUDA pair first,
 # then: python -m pip install -e ".[nuscenes,train,dev]"
-# See docs/TRAINING.md. Do not mix conda PyTorch with a second pip PyTorch build.
-
+# See docs/INSTALLATION.md. Do not mix conda PyTorch with a second pip PyTorch build.

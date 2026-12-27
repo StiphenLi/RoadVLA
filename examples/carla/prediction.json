@@ -1,0 +1,117 @@
+{
+  "image": "CAM_FRONT.jpg",
+  "views": {
+    "CAM_FRONT": "CAM_FRONT.jpg",
+    "CAM_FRONT_LEFT": "CAM_FRONT_LEFT.jpg",
+    "CAM_FRONT_RIGHT": "CAM_FRONT_RIGHT.jpg",
+    "CAM_BACK": "CAM_BACK.jpg",
+    "CAM_BACK_LEFT": "CAM_BACK_LEFT.jpg",
+    "CAM_BACK_RIGHT": "CAM_BACK_RIGHT.jpg"
+  },
+  "navigation_command": {
+    "command_type": "turn_right",
+    "text": "Navigation command: turn right at the next permitted junction.",
+    "model_text": "Navigation command: turn right at the next permitted junction.",
+    "source": "inference_input",
+    "target_independent": true
+  },
+  "coordinate_frame": "ego",
+  "coordinate_convention": {
+    "x": "forward_meters",
+    "y": "left_meters"
+  },
+  "ego_pose_input": {
+    "x": 302.8918762207031,
+    "y": -133.2400360107422,
+    "heading_radians": -2.7339776906685547e-07
+  },
+  "waypoint_interval_seconds": 0.5,
+  "trajectory": [
+    {
+      "time": 0.5,
+      "x": 3.0912342071533203,
+      "y": -0.12058006972074509,
+      "yaw": -0.03898732736706734,
+      "speed": 6.187170028686523
+    },
+    {
+      "time": 1.0,
+      "x": 6.231563091278076,
+      "y": -0.39062604308128357,
+      "yaw": -0.08578187972307205,
+      "speed": 6.303836822509766
+    },
+    {
+      "time": 1.5,
+      "x": 9.39537525177002,
+      "y": -0.9824385046958923,
+      "yaw": -0.18491971492767334,
+      "speed": 6.437374591827393
+    },
+    {
+      "time": 2.0,
+      "x": 12.50692367553711,
+      "y": -2.030895471572876,
+      "yaw": -0.3250078856945038,
+      "speed": 6.566885948181152
+    },
+    {
+      "time": 2.5,
+      "x": 15.559596061706543,
+      "y": -3.4159042835235596,
+      "yaw": -0.4259296655654907,
+      "speed": 6.704344749450684
+    },
+    {
+      "time": 3.0,
+      "x": 18.592361450195312,
+      "y": -5.056766033172607,
+      "yaw": -0.49594181776046753,
+      "speed": 6.896402359008789
+    },
+    {
+      "time": 3.5,
+      "x": 21.49227523803711,
+      "y": -7.03912878036499,
+      "yaw": -0.5996299982070923,
+      "speed": 7.025457859039307
+    },
+    {
+      "time": 4.0,
+      "x": 24.26884651184082,
+      "y": -9.283052444458008,
+      "yaw": -0.6796987652778625,
+      "speed": 7.139898300170898
+    },
+    {
+      "time": 4.5,
+      "x": 26.909038543701172,
+      "y": -11.775938034057617,
+      "yaw": -0.7567084431648254,
+      "speed": 7.262255668640137
+    },
+    {
+      "time": 5.0,
+      "x": 29.445556640625,
+      "y": -14.470989227294922,
+      "yaw": -0.8156920075416565,
+      "speed": 7.401953220367432
+    },
+    {
+      "time": 5.5,
+      "x": 31.889602661132812,
+      "y": -17.333688735961914,
+      "yaw": -0.8641263842582703,
+      "speed": 7.528190612792969
+    },
+    {
+      "time": 6.0,
+      "x": 34.26566696166992,
+      "y": -20.27548599243164,
+      "yaw": -0.8913825750350952,
+      "speed": 7.56303071975708
+    }
+  ],
+  "experimental_speed_adjustment": true,
+  "heading_hold_mps": 0.1
+}

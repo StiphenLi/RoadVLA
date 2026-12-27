@@ -16,7 +16,7 @@ data/nuscenes/
   maps/expansion/*.json
 ```
 
-Download and verify:
+Before downloading, register on the [official nuScenes portal](https://www.nuscenes.org/nuscenes#download) and accept its terms. Use the following commands from the repository root.
 
 ```bash
 python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives --cameras all
@@ -31,13 +31,15 @@ Downloads resume using partial files. Completed extraction receipts are checked 
 
 The default official endpoints may change. If access requires your nuScenes login, download the official ten blob archives and metadata from the [nuScenes download page](https://www.nuscenes.org/nuscenes#download) into `data/nuscenes-archives`, preserving their names, and rerun the command. `--base-url` supports an alternative authorized archive base URL. Accept the [dataset terms](https://www.nuscenes.org/terms-of-use).
 
-The old community CAM_FRONT mirror is **not sufficient** for the surround profile. No particular all-camera Hugging Face mirror is assumed or required.
+For manual map installation, download the map expansion ZIP from the same authorized portal and run `python -m dataset.download_nuscenes_maps --root data/nuscenes --archive PATH_TO_ZIP --keep-archive` to verify and extract it while preserving your local copy.
 
 ## Preprocessing
 
 ```bash
 python -m dataset.preprocess_nuscenes --config configs/surround.yaml
 ```
+
+The source contains 34,149 annotated sample times and 204,894 camera keyframes. The preprocessing horizon requires at least four valid future waypoints. The result contains 30,551 usable examples in `data/processed/nuscenes-surround/`, split into 595 training scenes, 128 validation scenes and 127 internal test scenes. Compare the local `stats.json` with the [run fingerprint](../results/metrics.json).
 
 The reference time/frame is the current CAM_FRONT ego pose. Other camera transforms are expressed in that frame, including capture-time ego motion. Excessive camera timestamp offsets, missing images and invalid calibration fail rather than silently dropping views.
 

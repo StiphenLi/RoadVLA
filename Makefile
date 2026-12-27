@@ -1,5 +1,4 @@
-.PHONY: install lint download-mini download-trainval preprocess-mini preprocess-trainval train-mini train-trainval evaluate-mini evaluate-trainval
-.PHONY: preprocess-surround check-surround train-surround evaluate-surround test
+.PHONY: install lint download-trainval preprocess-surround check-surround train-surround evaluate-surround test example
 
 install:
 	python -m pip install -e ".[nuscenes,train,dev]"
@@ -8,31 +7,9 @@ lint:
 	python -m ruff check .
 	python -m mypy .
 
-download-mini:
-	python -m dataset.download_nuscenes_mini --root data/nuscenes
-	python -m dataset.download_nuscenes_maps --root data/nuscenes
-
 download-trainval:
 	python -m dataset.download_nuscenes_trainval --root data/nuscenes --archive-dir data/nuscenes-archives --cameras all
 	python -m dataset.download_nuscenes_maps --root data/nuscenes
-
-preprocess-mini:
-	python -m dataset.preprocess_nuscenes --config configs/mini.yaml
-
-preprocess-trainval:
-	python -m dataset.preprocess_nuscenes --config configs/trainval.yaml
-
-train-mini:
-	python train.py --config configs/mini.yaml
-
-train-trainval:
-	python train.py --config configs/trainval.yaml
-
-evaluate-mini:
-	python evaluate.py --config configs/mini.yaml --checkpoint outputs/mini/checkpoints/best.pt
-
-evaluate-trainval:
-	python evaluate.py --config configs/trainval.yaml --checkpoint outputs/trainval/checkpoints/best.pt
 
 preprocess-surround:
 	python -m dataset.preprocess_nuscenes --config configs/surround.yaml
@@ -41,11 +18,15 @@ check-surround:
 	python scripts/verify_setup.py --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models
 
 train-surround:
-	python train.py --config configs/surround.yaml
+	python -u train.py --config configs/surround.yaml --set data.batch_size=8 --set data.num_workers=2 --set training.gradient_accumulation_steps=1 --set training.epochs=10 --set training.early_stopping_patience=10
 
 evaluate-surround:
-	python evaluate.py --config outputs/surround/resolved_config.yaml --checkpoint outputs/surround/checkpoints/best.pt
+	python -m scripts.benchmark_release --split test --device cuda --output outputs/release-test
 
 test:
 	python -m unittest discover -s tests -v
 
+
+example:
+	python -m infer --checkpoint checkpoints/roadvla-surround-e10.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
+	python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png

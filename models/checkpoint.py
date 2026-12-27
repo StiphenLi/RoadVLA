@@ -158,10 +158,16 @@ def load_checkpoint(
     source = Path(path)
     if not source.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {source}")
-    try:
-        payload = torch.load(source, map_location=map_location, weights_only=False)
-    except TypeError:
-        payload = torch.load(source, map_location=map_location)
+    if source.suffix == ".safetensors":
+        from models.release import read_release
+        if any(value is not None for value in (optimizer, scheduler, scaler)):
+            raise ValueError("An inference release cannot resume optimizer state. Use --init-checkpoint.")
+        payload = read_release(source, _unwrap_model(model))
+    else:
+        try:
+            payload = torch.load(source, map_location=map_location, weights_only=False)
+        except TypeError:
+            payload = torch.load(source, map_location=map_location)
     if not isinstance(payload, dict) or "model" not in payload:
         raise ValueError(f"File is not a RoadVLA checkpoint: {source}")
     version = int(payload.get("checkpoint_version", 0))
@@ -193,6 +199,18 @@ def load_checkpoint(
 
 
 def checkpoint_metadata(path: str | Path) -> dict[str, Any]:
+    if Path(path).suffix == ".safetensors":
+        import json
+
+        from safetensors import safe_open
+
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            info = handle.metadata() or {}
+        if info.get("format") != "roadvla-surround-v1":
+            raise ValueError("Unsupported SafeTensors file")
+        return {"checkpoint_version": 2, "epoch": int(info["epoch"]),
+                "global_step": int(info["global_step"]), "metrics": {},
+                "config": json.loads(info["config"])}
     try:
         payload = torch.load(path, map_location="cpu", weights_only=False)
     except TypeError:
