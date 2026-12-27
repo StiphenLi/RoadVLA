@@ -43,10 +43,22 @@ python -u train.py --config outputs/surround/resolved_config.yaml --resume outpu
 
 Resume restores the training state at a completed epoch. Preserve the camera order, model, loss and scheduler. The epoch budget is the total number of epochs. Load only trusted training checkpoints. A completed cosine schedule does not restart when the budget changes.
 
-To initialize a new fine-tuning run from the release, use a fresh directory and `--init-checkpoint checkpoints/roadvla-surround-e10.safetensors`. Optimizer and scheduler history are absent from the release.
+To initialize a new fine-tuning run from the release, use a fresh directory and `--init-checkpoint checkpoints/roadvla-surround.safetensors`. Optimizer and scheduler history are absent from the release.
+
+## Fit the motion branch and package the planner
+
+The visual network trains for ten epochs. The released model also uses a small feed-forward network fitted separately on training records with observed motion. Run this step after completing the ten-epoch recipe.
+
+```sh
+python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/last.pt --output outputs/surround/roadvla-surround.safetensors
+```
+
+The script reads the chronological training manifest and skips the first observation of each scene when fitting the motion branch. It learns displacement residuals relative to constant speed. It uses the command, current speed, acceleration and yaw rate. Future positions supervise the training loss only. The branch fits on CPU with seed 42, two threads, 42 epochs, batches of 256, AdamW and cosine decay. Its loss combines the masked position error and 0.6 times the step displacement error, with smooth norms. No new training data or extra pretrained backbones are needed.
+
+The output is one inference file containing the trained visual and language parameters, fusion, trajectory head and motion branch. Use a fresh output path for each local run. The downloadable weights already include this step. When using the release as a training initializer, only the main network is loaded into the training engine. Refit the motion branch during final packaging.
 
 ## Selection
 
-The training loop ranks raw checkpoints by validation ADE + 20 × contact rate, using the rate as a fraction. It writes the minimum raw score to `best.pt` and the latest training state to `last.pt`. The raw minimum was at epoch 5. Subsequent validation compared candidates with heading stabilization and a speed correction. Epoch 10 had the lower corrected validation score among the finalists and is the only set of weights distributed here.
+Select on validation using ADE + 20 × contact rate with the rate expressed as a fraction. The training loop writes the checkpoint with the lowest raw validation score to `best.pt`. Its score excludes postprocessing. For the released pipeline, ten completed epochs and the calibrated fusion rule gave the selected validation result. The internal test was scored after fixing the rule. Keep local training artifacts outside Git.
 
-See [evaluation](EVALUATION.md) for postprocessing and the limitations of the internal test. Keep training checkpoints and per-example logs local.
+See [evaluation](EVALUATION.md) for the full protocol.

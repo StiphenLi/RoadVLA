@@ -73,6 +73,10 @@ planning_score = validation_ADE + 20 * validation_collision_rate
 
 Collision rate is a fraction in [0,1]; 20 is an explicit configurable scalarization coefficient with metre units. It is not a proven optimum. Inspect FDE, progress, command compliance, collision coverage and ground-truth collision rate before interpreting the selected checkpoint. Alternative weights must be chosen on validation, never on the internal test set.
 
-The released checkpoint also applies a heading hold and measured-speed adjustment during inference. The geometry correction is outside the training graph. See [the postprocessing rules](EVALUATION.md#what-the-corrections-change).
+## Motion correction at inference
 
-See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for commands.
+The checkpoint contains a separate 18,136-parameter motion branch fitted on the same training split. A ten-dimensional input combines a five-way command encoding with speed, acceleration, yaw rate, speed times yaw rate and a low-speed indicator. Three hidden layers of 96, 96 and 64 units use SiLU activations. The output gives twelve XY displacement residuals relative to a constant-speed path.
+
+For a non-stop command with reliable motion history, the final position at each time is 35% of the calibrated six-camera trajectory plus 65% of this motion forecast. Both paths are expressed in the same fixed ego frame. The code recomputes heading and speed from the combined displacements. First observations use the visual prediction with heading stabilization. See [inference](INFERENCE.md) for the stop rule and the input contract.
+
+The motion branch changes inference only. Future obstacles remain training and evaluation targets. See [evaluation](EVALUATION.md) for definitions and limits, and [training](TRAINING.md) for reproducibility.

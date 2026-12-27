@@ -7,14 +7,15 @@ import torch
 
 from dataset.cameras import NUSCENES_CAMERAS
 from models.checkpoint import load_checkpoint
+from models.motion_prior import combine_plan
 from models.registry import build_model_and_tokenizer
-from models.speed_adjust import AdjustedPlan, adjust_speed
+from models.speed_adjust import adjust_speed
 from utils.config import load_config
 from utils.device import autocast_context, resolve_device, resolve_precision
 from utils.paths import resolve_project_path
 
-WEIGHTS = Path("checkpoints/roadvla-surround-e10.safetensors")
-VERSION = "surround-e10-v1"
+WEIGHTS = Path("checkpoints/roadvla-surround.safetensors")
+PROFILE = "surround_collision"
 
 
 def configure():
@@ -44,6 +45,7 @@ class Planner:
         state = load_checkpoint(self.checkpoint, self.model, map_location="cpu")
         if state["epoch"] != 9 or state["global_step"] != 26720:
             raise RuntimeError("Invalid epoch")
+        self.prior = state["motion_prior"].to(self.device).eval()
         del state
         self.model.to(self.device).eval()
 
@@ -66,11 +68,6 @@ class Planner:
             )
         obs = inputs["ego_state"][:, 0].double()
         corrected = adjust_speed(pred.trajectory, pred.yaw, pred.speed, obs, history)
-        raw = AdjustedPlan(
-            pred.trajectory.float(),
-            pred.speed.float(),
-            pred.yaw.float(),
-            torch.zeros_like(corrected.active),
+        return combine_plan(
+            corrected, self.prior, inputs["ego_state"], inputs["command_types"], history
         )
-        held = AdjustedPlan(raw.trajectory, raw.speed, corrected.yaw, raw.active)
-        return {"raw": raw, "held": held, "speed": corrected}

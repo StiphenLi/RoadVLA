@@ -206,7 +206,7 @@ def checkpoint_metadata(path: str | Path) -> dict[str, Any]:
 
         with safe_open(str(path), framework="pt", device="cpu") as handle:
             info = handle.metadata() or {}
-        if info.get("format") != "roadvla-surround-v1":
+        if info.get("format") != "roadvla-surround":
             raise ValueError("Unsupported SafeTensors file")
         return {"checkpoint_version": 2, "epoch": int(info["epoch"]),
                 "global_step": int(info["global_step"]), "metrics": {},

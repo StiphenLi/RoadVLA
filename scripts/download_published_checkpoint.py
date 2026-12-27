@@ -7,9 +7,9 @@ import hashlib
 import subprocess
 from pathlib import Path
 
-NAME = "checkpoints/roadvla-surround-e10.safetensors"
-SHA256 = "0a943ea60b6024bb6f0179213b831c2730e7715dbee7dca0521213550f86ddf7"
-SIZE = 248858468
+NAME = "checkpoints/roadvla-surround.safetensors"
+SHA256 = "22de29dcc02735696bf981d0d22edf4be62b47a6132bb985aa50a7d33a6d4241"
+SIZE = 248931868
 
 
 def verify(path: Path) -> None:

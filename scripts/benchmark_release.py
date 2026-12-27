@@ -1,4 +1,4 @@
-"""Reproduce the paired validation or test benchmark with the E10 release."""
+"""Evaluate the released six-camera planner on validation or internal test scenes."""
 
 import argparse
 import collections
@@ -13,7 +13,7 @@ import torch
 from dataset.nuscenes_dataset import build_dataloader, build_dataset
 from evaluation.metrics import compute_batch_metrics
 from models.collision import sampled_collision_geometry
-from models.planner import VERSION, WEIGHTS, Planner
+from models.planner import PROFILE, WEIGHTS, Planner
 from utils.device import move_to_device
 from utils.paths import resolve_project_path
 
@@ -72,7 +72,7 @@ def run(output, checkpoint, device, split):
 
     path = resolve_project_path(checkpoint)
     sha = digest(path)
-    log("E10 checkpoint", sha)
+    log("Surround checkpoint", sha)
     torch.manual_seed(42)
     model = Planner(path, device)
     c = model.c
@@ -96,8 +96,8 @@ def run(output, checkpoint, device, split):
                 history.append(scene in times)
                 times[scene] = stamp
             b = move_to_device(raw, model.device)
-            plans = model.plan(b, history)
-            stats = {name: score(c, b, p.trajectory, p.yaw) for name, p in plans.items()}
+            plan = model.plan(b, history)
+            stats = {"planner": score(c, b, plan.trajectory, plan.yaw)}
             stats["ref"] = score(c, b, b["trajectory"].float(), b["trajectory_yaw"].float())
             for j, rid in enumerate(raw["record_ids"]):
                 if rid in ids:
@@ -108,7 +108,7 @@ def run(output, checkpoint, device, split):
                     scene=raw["metadata"][j]["scene_token"],
                     command=raw["command_types"][j],
                     source=raw["command_sources"][j],
-                    active=bool(plans["speed"].active[j]),
+                    active=bool(plan.active[j]),
                     history=history[j],
                     **{k: v[j] for k, v in stats.items()},
                 )
@@ -134,7 +134,7 @@ def run(output, checkpoint, device, split):
     if len(times) != scenes or len(ids) != count:
         raise ValueError("Incomplete split")
     summary = dict(
-        version=VERSION,
+        profile=PROFILE,
         checkpoint=path.name,
         sha256=sha,
         split=split,
@@ -146,7 +146,7 @@ def run(output, checkpoint, device, split):
         seconds=time.perf_counter() - start,
         precision=str(model.dtype),
     )
-    for name in ("raw", "held", "speed", "ref"):
+    for name in ("planner", "ref"):
         z = [r[name] for r in rows]
         q = {
             k: statistics.mean(v[k] for v in z)
@@ -160,11 +160,11 @@ def run(output, checkpoint, device, split):
         q["rate"] = q["contacts"] / len(z)
         q["score"] = q["ade"] + 20 * q["rate"]
         summary[name] = q
-    summary["speed_by_command"] = {}
+    summary["by_command"] = {}
     for command in sorted({r["command"] for r in rows}):
-        subset = [r["speed"] for r in rows if r["command"] == command]
+        subset = [r["planner"] for r in rows if r["command"] == command]
         contacts = sum(v["first"] > 0 for v in subset)
-        summary["speed_by_command"][command] = dict(
+        summary["by_command"][command] = dict(
             records=len(subset),
             contacts=contacts,
             rate=contacts / len(subset),
@@ -173,7 +173,7 @@ def run(output, checkpoint, device, split):
         )
     with (output / "metrics.json").open("x", encoding="utf8") as f:
         json.dump(summary, f, indent=2, allow_nan=False)
-    log("COMPLETE", [(k, summary[k]["contacts"]) for k in ("raw", "held", "speed", "ref")])
+    log("COMPLETE", [(k, summary[k]["contacts"]) for k in ("planner", "ref")])
 
 
 if __name__ == "__main__":

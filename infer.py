@@ -95,7 +95,9 @@ def run_inference(
         pixel_values = preprocess_image(image_path, config.data.image_size)
     pixel_values = pixel_values.to(device)
     model, tokenizer = build_model_and_tokenizer(config)
-    load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
+    weights=load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
+    prior=weights.get("motion_prior")
+    del weights
     model.to(device)
     model.eval()
 
@@ -125,13 +127,14 @@ def run_inference(
             ego_state=ego_state,
             camera_geometry=camera_geometry,
         )
-    speed_adjusted = Path(checkpoint_path).suffix == ".safetensors"
-    if speed_adjusted:
+    if prior is not None:
+        from models.motion_prior import combine_plan
         from models.speed_adjust import adjust_speed
         history = state.get("has_history", False)
         if not isinstance(history, bool):
             raise ValueError("ego_state.has_history must be a boolean")
-        plan = adjust_speed(output.trajectory,output.yaw,output.speed,ego_state[:,0],[history])
+        visual = adjust_speed(output.trajectory,output.yaw,output.speed,ego_state[:,0],[history])
+        plan = combine_plan(visual,prior.to(device).eval(),ego_state,[command_type],[history])
         trajectory, yaw, speed = plan.trajectory[0].cpu(), plan.yaw[0].cpu(), plan.speed[0].cpu()
     else:
         trajectory = output.trajectory[0].float().cpu()
@@ -161,8 +164,8 @@ def run_inference(
             for index, point in enumerate(trajectory)
         ],
     }
-    if speed_adjusted:
-        result["experimental_speed_adjustment"] = bool(plan.active[0])
+    if prior is not None:
+        result["motion_correction_active"] = bool(plan.active[0])
         result["heading_hold_mps"] = 0.1
         return result
     if output.log_std is not None:

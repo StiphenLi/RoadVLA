@@ -90,6 +90,7 @@ class TestExample(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
+        from models.motion_prior import MotionPrior
         from models.release import export_release, read_release
         from models.revisions import REVISIONS
         from utils.config import load_config
@@ -102,7 +103,11 @@ class TestExample(unittest.TestCase):
         network.experiment_config = load_config("configs/surround.yaml")
         with TemporaryDirectory() as folder:
             path = Path(folder) / "weights.safetensors"
-            export_release(network, path, epoch=9, global_step=26720)
+            prior = MotionPrior()
+            export_release(network, path, epoch=9, global_step=26720, prior=prior)
+            recovered = read_release(path, network)["motion_prior"]
+            for key, value in prior.state_dict().items():
+                torch.testing.assert_close(value, recovered.state_dict()[key])
             expected = network[1].weight.detach().clone()
             with torch.no_grad():
                 network[1].weight.zero_()
@@ -146,10 +151,59 @@ class TestExample(unittest.TestCase):
         self.assertEqual(metrics["checkpoint"], Path(NAME).name)
         for split in ["validation", "test"]:
             section = metrics[split]
-            for name in ["raw", "held", "speed"]:
+            for name in ["planner", "ref"]:
                 row = section[name]
                 self.assertAlmostEqual(row["contacts"] / section["records"], row["rate"])
                 self.assertAlmostEqual(row["ade"] + 20 * row["rate"], row["score"], places=5)
-        groups = list(metrics["test"]["speed_by_command"].values())
+        groups = list(metrics["test"]["by_command"].values())
         self.assertEqual(sum(g["records"] for g in groups), metrics["test"]["records"])
-        self.assertEqual(sum(g["contacts"] for g in groups), metrics["test"]["speed"]["contacts"])
+        self.assertEqual(sum(g["contacts"] for g in groups), metrics["test"]["planner"]["contacts"])
+
+
+class TestMotionPrior(unittest.TestCase):
+    def test_motion_fallback_and_stop(self):
+        from models.motion_prior import MotionPrior, combine_plan
+        from models.speed_adjust import AdjustedPlan
+
+        prior = MotionPrior().eval()
+        with torch.no_grad():
+            for parameter in prior.parameters():
+                parameter.zero_()
+        xy = torch.zeros(5, 12, 2)
+        xy[..., 0] = torch.arange(1, 13)
+        ref = AdjustedPlan(
+            xy, torch.full((5, 12), 2.0), torch.zeros(5, 12), torch.ones(5, dtype=torch.bool)
+        )
+        ego = torch.zeros((5, 3))
+        ego[:, 0] = torch.tensor([4.0, 4.0, 0.12, 1.0, 0.0])
+        commands = ["turn_left", "go_straight", "stop", "stop", "stop"]
+        plan = combine_plan(ref, prior, ego, commands, [True, False, True, True, False])
+        self.assertEqual(plan.active.tolist(), [True, False, True, False, False])
+        torch.testing.assert_close(plan.trajectory[0], xy[0] * 1.65)
+        torch.testing.assert_close(plan.speed[0], torch.full((12,), 3.3), atol=1.0e-5, rtol=0)
+        self.assertTrue(torch.equal(plan.trajectory[[1, 3, 4]], xy[[1, 3, 4]]))
+        self.assertEqual(plan.trajectory[2].abs().sum().item(), 0.0)
+        self.assertEqual(plan.speed[2].sum().item(), 0.0)
+        self.assertEqual(plan.yaw[2].abs().sum().item(), 0.0)
+        with self.assertRaises(ValueError):
+            combine_plan(ref, prior, ego, commands, [1] * 5)
+        ego[0, 2] = float("nan")
+        with self.assertRaises(ValueError):
+            combine_plan(ref, prior, ego, commands, [True] * 5)
+
+    def test_command_alignment_and_independence(self):
+        from models.motion_prior import COMMANDS, MotionPrior, combine_plan
+        from models.speed_adjust import AdjustedPlan
+
+        prior = MotionPrior().eval()
+        state = torch.tensor([[3.0, 0.0, 0.02], [5.0, 0.25, -0.01]])
+        commands = ["turn_right", "go_straight"]
+        v = torch.zeros(2, 12)
+        ref = AdjustedPlan(torch.zeros(2, 12, 2), v, v, torch.zeros(2, dtype=torch.bool))
+        plan = combine_plan(ref, prior, state, commands, [True, True])
+        expected = prior(state, torch.tensor([COMMANDS.index(c) for c in commands])) * 0.65
+        torch.testing.assert_close(plan.trajectory, expected)
+        reordered = combine_plan(ref, prior, state.flip(0), commands[::-1], [True, True])
+        torch.testing.assert_close(plan.trajectory, reordered.trajectory.flip(0))
+        with self.assertRaises(ValueError):
+            combine_plan(ref, prior, state, ["turn_left", "invalid"], [True, True])

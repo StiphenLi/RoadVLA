@@ -28,5 +28,5 @@ test:
 
 
 example:
-	python -m infer --checkpoint checkpoints/roadvla-surround-e10.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
+	python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
 	python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png

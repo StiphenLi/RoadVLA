@@ -16,7 +16,7 @@
 - **No improvement / stopped training.** The main profile stops after 30 epochs or 8 validation checks without improvement in planning score. Inspect ADE, FDE, collision rate, coverage and progress. Lower training loss alone is not a reason to continue indefinitely.
 - **Low collisions but little movement.** Inspect predicted versus target travel and FDE. Tune collision weight/margin on validation and retain imitation/progression terms. A planner that always stops is not a successful driving policy.
 - **Collision rate missing.** Check annotation coverage. Missing supervision must not be interpreted as a collision-free result.
-- **Old checkpoint incompatible with data.cameras.** Use its original single-camera profile or `train.py --init-checkpoint` to initialize a new surround run. Do not use `--resume` for this architecture change.
+- **Camera configuration mismatch.** Use the supplied `configs/surround.yaml` and the verified six-camera checkpoint. Keep the camera order and backbone identifiers unchanged.
 - **Changed settings on resume.** Use the run's saved `resolved_config.yaml` and matching `last.pt`. Resume restores optimizer/scheduler/RNG state at epoch boundaries; a new objective or camera set requires a new run.
 - **Checkpoint save fails.** Leave room for retained full checkpoints and a temporary save on the same volume. Checkpoint size depends on trainable modules and optimizer state.
 - **Optional Transformers kernels offline.** Pre-download backbones, then set `HF_HUB_OFFLINE=1`, `USE_HUB_KERNELS=NO` and `DISABLE_KERNEL_MAPPING=1` before Python. Unset offline mode for initial downloads.

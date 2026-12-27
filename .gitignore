@@ -44,4 +44,4 @@ models_cache/
 *.pth
 *.ckpt
 *.safetensors
-!checkpoints/roadvla-surround-e10.safetensors
+!checkpoints/roadvla-surround.safetensors

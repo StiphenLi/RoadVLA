@@ -10,7 +10,7 @@ RoadVLA predicts where a vehicle will move from six calibrated RGB views, a navi
 
 ![Six synchronized CARLA views with the predicted trajectory for a right turn](examples/carla/overview.png)
 
-At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **34.27 m forward and 20.28 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
+At **5.92 m/s**, the model receives the command `turn_right`. After six seconds it predicts a position **36.00 m forward and 9.53 m right** of the starting pose. Each dot represents half a second. The plot shows rightward distance as positive, while the JSON uses positive Y to the left.
 
 The front camera shows a red light. The prediction continues forward. This is a single open-loop prediction and illustrates a failure to stop. No controller executed this path. Use RoadVLA for research only.
 
@@ -18,18 +18,18 @@ The front camera shows a red light. The prediction continues forward. This is a 
 
 ## Results
 
-The selected **epoch 10** checkpoint uses heading stabilization at low speed and a short correction based on measured speed. Both rows use the same weights and the same postprocessing rules.
+The six-camera network combines visual predictions with a motion forecast learned from the training split. A single checkpoint contains both branches. We selected the fusion rule on validation and then applied it unchanged to the internal test.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
-| Validation | 128 | 4,599 | 2.287 m | 5.324 m | 587 / 4,599 **(12.76%)** |
-| Internal test | 127 | 4,576 | 2.342 m | 5.375 m | 656 / 4,576 **(14.34%)** |
+| Validation | 128 | 4,599 | 1.961 m | 4.718 m | 494 / 4,599 **(10.74%)** |
+| Internal test | 127 | 4,576 | 2.069 m | 4.929 m | 566 / 4,576 **(12.37%)** |
 
-ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if its vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The test rate fell from 17.48% before postprocessing to 14.34%. The same check flags 2.64% of recorded test trajectories.
+ADE averages position errors over valid waypoints. FDE measures error at the final valid waypoint. A plan counts once if the vehicle footprint touches or overlaps an annotated obstacle at any covered sample time. The same geometry flags 2.64% of recorded test trajectories. The planner predicts an average of 28.75 m of travel, compared with 28.49 m recorded.
 
 These are open-loop measurements on a scene-disjoint split of trainval. Commands are derived from the recorded maneuver. The percentages do not measure real-world crash probability or performance on the official nuScenes test server.
 
-[Evaluation protocol and maneuver breakdown](docs/EVALUATION.md) · [Aggregate results as JSON](results/metrics.json)
+[Evaluation protocol and results by maneuver](docs/EVALUATION.md) · [Aggregate results as JSON](results/metrics.json)
 
 ## Install
 
@@ -70,7 +70,7 @@ python -m pip check
 The included CARLA snapshot works without a simulator or a nuScenes download. The model automatically selects the available device. Use `--device cuda` to require CUDA.
 
 ```sh
-python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround-e10.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
+python -m infer --config configs/surround.yaml --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --output outputs/example.json
 python -m scripts.render_example --prediction outputs/example.json --output outputs/example.png
 ```
 
@@ -104,9 +104,15 @@ The following single-GPU recipe uses an effective batch of eight and a ten-epoch
 python -u train.py --config configs/surround.yaml --set data.batch_size=8 --set data.num_workers=2 --set training.gradient_accumulation_steps=1 --set training.epochs=10 --set training.early_stopping_patience=10
 ```
 
+After the ten epochs, fit the motion branch on the training split and package both parts in one inference file.
+
+```sh
+python -m scripts.fit_motion_prior --checkpoint outputs/surround/checkpoints/last.pt --output outputs/surround/roadvla-surround.safetensors
+```
+
 ## Evaluate
 
-To reproduce the reported metrics with the distributed weights, use the paired benchmark. It runs the model once per batch and scores the raw plan, heading stabilization, the released plan and the logged reference.
+To reproduce the reported metrics, run the benchmark on the distributed checkpoint. It scores the final trajectory and the recorded reference with identical vehicle geometry.
 
 ```sh
 python -m scripts.benchmark_release --split val --device cuda --output outputs/release-val

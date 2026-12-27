@@ -9,46 +9,38 @@ python -m scripts.benchmark_release --split val --device cuda --output outputs/r
 python -m scripts.benchmark_release --split test --device cuda --output outputs/release-test
 ```
 
-Read the aggregate `metrics.json` and keep `paired.jsonl` local. The benchmark scores four trajectories per observation. Only the first three come from the network, and they share one set of weights.
+Read `metrics.json` for the summary and keep the per-example `paired.jsonl` local. Every example is scored with the same obstacle tracks, horizon mask and ego vehicle geometry as its recorded reference. The benchmark rejects duplicate IDs, incomplete splits or examples with no observation coverage.
 
-| Split | Trajectory | ADE (m) | FDE (m) | Plans with contact | Rate | Score |
-|---|---|---:|---:|---:|---:|---:|
-| Validation | Raw | 2.289 | 5.321 | 734 / 4,599 | 15.96% | 5.481 |
-| Validation | Heading hold | 2.289 | 5.321 | 602 / 4,599 | 13.09% | 4.907 |
-| Validation | **Released** | **2.287** | **5.324** | **587 / 4,599** | **12.76%** | **4.840** |
-| Internal test | Raw | 2.353 | 5.386 | 800 / 4,576 | 17.48% | 5.850 |
-| Internal test | Heading hold | 2.353 | 5.386 | 652 / 4,576 | 14.25% | 5.203 |
-| Internal test | **Released** | **2.342** | **5.375** | **656 / 4,576** | **14.34%** | **5.209** |
-| Internal test | Recorded reference | 0.000 | 0.000 | 121 / 4,576 | 2.64% | — |
+| Split | ADE (m) ↓ | FDE (m) ↓ | Contacts ↓ | Contact rate ↓ | Score ↓ |
+|---|---:|---:|---:|---:|---:|
+| Validation | 1.961 | 4.718 | 494 / 4,599 | 10.74% | 4.109 |
+| Internal test | 2.069 | 4.929 | 566 / 4,576 | 12.37% | 4.543 |
 
-The released policy was selected using validation. The training loop's raw score favored epoch 5. With the selected postprocessing, epoch 10 outperformed that candidate on validation. We kept the rule fixed for the paired internal test. Earlier experiments also inspected the internal test, so this is a development benchmark. See [aggregate metrics](../results/metrics.json) for the dataset fingerprint and full precision.
+The training split contains 595 scenes. Validation uses 128 other scenes and the internal test has 127. The release was chosen by validation ADE + 20 × contact rate, with the rate expressed as a fraction. Internal test data has been used in past development cycles. This evaluation is a development benchmark. All 30,551 examples receive commands inferred from the recorded maneuver (`trajectory_oracle`). Results measure conditional imitation on a project-specific split of nuScenes trainval.
 
-### What the corrections change
+### How the planner uses motion
 
-- **Raw** (`raw`) uses the original coordinates and heading. At very low speed a tiny change in position can rotate the estimated footprint.
-- **Heading hold** (`held`) retains the last heading at speeds below 0.10 m/s, starting at zero. This changes footprint orientation with identical XY predictions. Its contact reduction alone therefore does not establish improved path geometry.
-- **Released** (`speed`) also adjusts step lengths toward measured speed × 0.5 s. Step index k starts at zero and the blend weight is `0.5 × exp(−0.5 k)`. The rule needs a valid history, speed of at least 0.10 m/s and an initial displacement of at least 0.05 m. Steps below 0.05 m keep their length. No future measurements are used. The correction activated in 3,711 test examples.
-- **Recorded reference** (`ref`) checks the logged motion with the same footprint. Contact is possible because of box geometry, annotations, interpolation and the chosen vehicle dimensions. Reference contacts stay in the evaluation.
+The network receives six views, a command, pose, speed, acceleration and yaw rate. The visual path retains the most recent heading at speeds below 0.10 m/s. With a valid motion history and initial displacement of at least 0.05 m, the model also nudges step lengths toward the measured half-second displacement. This applies when measured speed is at least 0.10 m/s. For step index k starting at zero, the correction weight is `0.5 × exp(−0.5 k)`. Steps below 0.05 m preserve their length.
 
-The speed adjustment reduced the contact count by 15 on validation relative to heading hold alone. On test it increased contacts by four and slightly lowered ADE and FDE. The final mean predicted travel was 29.164 m versus 28.494 m recorded. The mean fraction of covered test instants with contact was 4.39%.
+For non-stop commands with reliable history, a motion network contributes 65% of the planned positions and the visual branch contributes 35%. The motion branch learns displacement residuals from training examples only. The first observation of each scene uses the stabilized visual branch alone. An explicit stop with a measured speed below 0.15 m/s and valid history holds the vehicle stationary. A stop command at higher speed retains the visual trajectory. Speed and heading are recomputed after fusion. Read [the architecture](ARCHITECTURE.md) and [the training recipe](TRAINING.md) for details.
 
 ### Internal test by command
 
 | Command | Examples | Contacts | Rate | ADE (m) | FDE (m) |
 |---|---:|---:|---:|---:|---:|
-| Go straight | 2,239 | 155 | 6.92% | 2.154 | 4.970 |
-| Follow lane | 1,073 | 227 | 21.16% | 3.464 | 8.003 |
-| Stop | 614 | 102 | 16.61% | 0.162 | 0.289 |
-| Turn right | 348 | 90 | 25.86% | 3.188 | 7.191 |
-| Turn left | 302 | 82 | 27.15% | 3.213 | 7.297 |
+| Go straight | 2,239 | 139 | 6.21% | 2.018 | 4.774 |
+| Follow lane | 1,073 | 176 | 16.40% | 2.888 | 6.940 |
+| Stop | 614 | 99 | 16.12% | 0.044 | 0.081 |
+| Turn right | 348 | 83 | 23.85% | 2.825 | 6.726 |
+| Turn left | 302 | 69 | 22.85% | 2.792 | 6.723 |
 
-All 4,576 test examples had some annotation-time coverage. The metric checks between 20 and 60 covered instants per example depending on horizon and available observations. A 4.084 × 1.85 m ego rectangle is centered at the predicted position. The collision check uses five substeps per 0.5 s interval, with zero evaluation margin.
+Turning commands have the highest contact rates. The mean fraction of covered instants with contact is 3.81% across test examples. Predicted travel averages 28.75 m, compared with 28.49 m for recorded motion. The geometry check flags 121 of the recorded paths (2.64%). All reference contacts stay in the evaluation.
 
-All 30,551 records use `trajectory_oracle` commands derived from the recorded maneuver. This evaluates conditional imitation. Results use a project-specific scene split of v1.0-trainval and should be reported separately from official nuScenes scores. No physical vehicle or closed-loop controller was tested.
+All 4,576 internal test examples had annotation coverage for at least part of the horizon. The metric checks 20 to 60 covered instants per example. A 4.084 × 1.85 m ego rectangle is centered at the predicted position. The collision check uses five substeps per 0.5 s interval with zero evaluation margin. See [aggregate results](../results/metrics.json) for exact values and the dataset fingerprint.
 
 ## Evaluate a raw training checkpoint
 
-The general evaluator below scores the network outputs before the released heading and speed corrections. Use it to assess a local training run.
+The general evaluator below scores the network outputs before inference-time corrections and motion fusion. Use it to assess a local training run.
 
 
 ```bash

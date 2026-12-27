@@ -43,9 +43,9 @@ The source contains 34,149 annotated sample times and 204,894 camera keyframes. 
 
 The reference time/frame is the current CAM_FRONT ego pose. Other camera transforms are expressed in that frame, including capture-time ego motion. Excessive camera timestamp offsets, missing images and invalid calibration fail rather than silently dropping views.
 
-Schema v3 adds `camera_views` and `obstacles`. Schema v2 remains readable for legacy single-camera runs. Regenerate manifests for the new profile; adding fields to YAML does not create missing data.
+Manifests must include `camera_views` and `obstacles`. Regenerate incomplete manifests from the six-camera configuration before training.
 
-For full-trainval memory use, obstacle arrays are saved as compressed, pickle-free NPZ sidecars in the processed directory. Manifests hold relative paths, shape metadata and SHA-256 digests; the loader reads targets lazily per example and preflight verifies checksums. Copy the entire processed directory, including `obstacles/`, when moving manifests. Inline targets remain supported for small fixtures. Fingerprints use sorted per-record SHA-256 digests and include sidecar checksums; this v3 format is not comparable to historical v2 fingerprint strings.
+For full-trainval memory use, obstacle arrays are saved as compressed, pickle-free NPZ sidecars in the processed directory. Manifests hold relative paths, shape metadata and SHA-256 digests; the loader reads targets lazily per example and preflight verifies checksums. Copy the entire processed directory, including `obstacles/`, when moving manifests. Inline targets remain supported for small fixtures. Fingerprints use sorted per-record SHA-256 digests and include sidecar checksums.
 
 Future ego poses are interpolated on the action time grid without extrapolation. The default keeps examples with at least four valid future waypoints; trailing unavailable points are padded and masked. Use `--min-valid-waypoints 12` for complete six-second targets, and record that filtering choice in experiments.
 
@@ -92,7 +92,7 @@ python -m dataset.preprocess_nuscenes --config configs/surround.yaml --navigatio
 
 Use matching `data.navigation_commands` and `data.command_fallback` settings in your saved training configuration, for example CLI `--set data.navigation_commands=route_commands.json --set data.command_fallback=require_external`. External entries take priority over the oracle fallback. Attest independence only for genuine route annotations known by the capture time. These instructions must match the recorded maneuver for imitation training; the preflight catches clearly opposite left/right demonstrations but cannot verify every route.
 
-The legacy `map_context` heuristic uses current map topology. It does not know the driver's intended branch at ambiguous junctions and is not the main training recipe. Map expansion files are available for that option and later map-based experiments; the surround policy does not directly consume map features.
+The optional `map_context` heuristic uses current map topology. It does not know the driver's intended branch at ambiguous junctions and is not the main training recipe. Map expansion files are available for that option and later map-based experiments; the surround policy does not directly consume map features.
 
 Never relabel one right-turn recording as a left-turn training example while keeping its right-turn target. To supervise several continuations of the identical scene, obtain additional valid demonstrations or simulator rollouts.
 
