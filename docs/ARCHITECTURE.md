@@ -105,7 +105,13 @@ Let `s` be cumulative distance, `a` finite-difference acceleration and `Δa` the
 
 The selected step lengths are integrated along the reference directions before lane guidance. This search optimizes longitudinal progress along one route. It does not guarantee steering feasibility, obstacle clearance or traffic compliance.
 
-With [optional current tracks](INFERENCE.md#optional-current-actor-tracks), a separate pass after lane guidance checks the nominal path and five braking envelopes from 1 through 5 m/s². It samples the path by arc length and checks oriented rectangles at 0.1 s intervals using constant actor velocities and headings. This pass can slow a plan or reject it. It cannot steer around a blockage, model reactions or detect all contacts between sample times.
+### Retiming a route
+
+A [supplied stop line](INFERENCE.md#stop-at-a-supplied-line) constrains travel after lane guidance. The route starts at the ego origin. The travel budget equals the supplied distance minus 1 m and a conservative footprint radius `hypot(abs(center_offset) + length / 2, width / 2)`. This is a one-dimensional route constraint. There is no mapped stop bar or signal classifier.
+
+The planner uses a braking envelope of 2 m/s², increasing it if the initial stopping distance exceeds the budget. It rejects a request that would require more than 5 m/s². It keeps the nominal prefix while each step leaves room for braking at that interval's speed. At the first conflicting step it solves `v Δt + v² / (2 b) = remaining distance` for the highest cruise speed compatible with subsequent braking. If already above that speed, it begins braking within the interval. The resulting travel increments cannot exceed the original increments. Arc-length interpolation places the waypoints back on the route. The reported speeds use the resulting chord lengths.
+
+With [optional current tracks](INFERENCE.md#optional-current-actor-tracks), a separate pass after any stop line adjustment checks the nominal path and five braking envelopes from 1 through 5 m/s². It samples the path by arc length and checks oriented rectangles at 0.1 s intervals using constant actor velocities and headings. This pass can slow a plan or reject it. It cannot steer around a blockage, model reactions or detect all contacts between sample times.
 
 ## Static lane guidance
 

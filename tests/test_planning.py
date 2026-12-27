@@ -1,10 +1,11 @@
+import math
 import unittest
 
 import torch
 
 from models.progress import choose_progress, front_features
 from models.speed_adjust import AdjustedPlan
-from models.traffic import plan_with_traffic
+from models.traffic import plan_for_stop_line, plan_with_traffic
 from utils.config import LossConfig
 
 
@@ -93,3 +94,75 @@ class TestPlanning(unittest.TestCase):
         for changes in cases:
             with self.assertRaises(ValueError):
                 self.traffic(**changes)
+
+
+class TestStopLine(unittest.TestCase):
+    def test_cruise_brake_and_hold(self):
+        path = straight()
+        stopped, info = plan_for_stop_line(path, 6.0, 16.0, LossConfig())
+        self.assertTrue(info["applied"])
+        self.assertEqual(info["braking_envelope_mps2"], 2.0)
+        self.assertAlmostEqual(stopped.trajectory[0, 0, 0].item(), 3.0)
+        self.assertAlmostEqual(
+            stopped.trajectory[0, -1, 0].item(), 16 - math.hypot(2.042, 0.925) - 1, places=5
+        )
+        self.assertTrue((stopped.speed[:, -3:] == 0).all())
+        self.assertTrue((stopped.trajectory[:, :, 0].diff() >= 0).all())
+        self.assertTrue((stopped.speed.diff() >= -1.00001).all())
+        self.assertTrue((stopped.yaw == 0).all())
+        self.assertEqual(path.trajectory[0, -1, 0], 36.0)
+
+    def test_tight_stop_and_refusal(self):
+        path = straight()
+        stopped, info = plan_for_stop_line(path, 6.0, 7.0, LossConfig())
+        self.assertGreater(info["braking_envelope_mps2"], 4.0)
+        self.assertLessEqual(info["braking_envelope_mps2"], 5.0)
+        self.assertEqual(stopped.speed[0, -1], 0.0)
+        self.assertAlmostEqual(float(stopped.speed.sum()) / 2, info["max_travel_m"], places=5)
+        with self.assertRaisesRegex(ValueError, "too close"):
+            plan_for_stop_line(path, 6.0, 6.8, LossConfig())
+        with self.assertRaisesRegex(ValueError, "too close"):
+            plan_for_stop_line(path, 6.0, 7.0, LossConfig(ego_center_offset_meters=0.8))
+
+    def test_invalid_input(self):
+        for bad in [-1.0, float("nan"), float("inf")]:
+            with self.assertRaises(ValueError):
+                plan_for_stop_line(straight(), 6.0, bad, LossConfig())
+            with self.assertRaises(ValueError):
+                plan_for_stop_line(straight(), bad, 16.0, LossConfig())
+        with self.assertRaises(ValueError):
+            plan_for_stop_line(straight(batch=2), 6.0, 16.0, LossConfig())
+
+    def test_no_change_if_distant_or_stationary(self):
+        for speed, distance in [(0.0, 4.0), (6.0, 60.0)]:
+            path = straight(speed)
+            result, info = plan_for_stop_line(path, speed, distance, LossConfig())
+            self.assertIs(path, result)
+            self.assertFalse(info["applied"])
+
+    def test_curved_route_and_heading_at_rest(self):
+        path = straight()
+        path.trajectory[0, 2:, 1] = path.trajectory[0, 2:, 0] - 6
+        path.trajectory[0, 2:, 0] = 6
+        stopped, info = plan_for_stop_line(path, 6.0, 16.0, LossConfig())
+        self.assertEqual(float(stopped.trajectory[0, -1, 0]), 6.0)
+        self.assertAlmostEqual(
+            float(stopped.trajectory[0, -1, 1]), info["max_travel_m"] - 6, places=5
+        )
+        self.assertAlmostEqual(float(stopped.yaw[0, -1]), math.pi / 2, places=6)
+        self.assertEqual(float(stopped.speed[0, -1]), 0.0)
+
+    def test_limit_then_line_then_obstacle(self):
+        config = LossConfig()
+        limited = straight(4.0)
+        stopped, info = plan_for_stop_line(limited, 6.0, 16.0, config)
+        self.assertTrue(info["applied"])
+        self.assertTrue((stopped.speed <= 4.0).all())
+        actor = dict(x=14.0, y=0.0, length=4.0, width=2.0, yaw=0.0, vx=0.0, vy=0.0)
+        result, brake = plan_with_traffic(
+            stopped, 6.0, dict(timestamp_us=10, actors=[actor]), 10, config
+        )
+        self.assertGreater(brake, 0)
+        self.assertLess(float(result.speed.sum()), float(stopped.speed.sum()))
+        self.assertTrue((result.speed <= 4.0).all())
+        self.assertEqual(float(result.speed[0, -1]), 0.0)

@@ -50,6 +50,24 @@ Plans from the same scene share traffic and overlapping time windows. Treat smal
 
 All 4,576 internal test examples had annotation coverage for at least part of the horizon. The metric checks 20 to 60 covered instants per example. A 4.084 × 1.85 m ego rectangle is centered at the planned position. The collision check uses five substeps per 0.5 s interval with zero evaluation margin. See [aggregate results](../results/metrics.json) for exact values and the dataset fingerprint.
 
+The internal test split has been used for repeated comparisons during development. It is separate from training by scene, but it is no longer an untouched holdout.
+
+## Separate check with a hypothetical stop line
+
+The benchmark above uses no stop lines. To test the [optional constraint](INFERENCE.md#stop-at-a-supplied-line), we placed a hypothetical line 16 m along every validation plan with a speed history. This checks the planner's response to a supplied distance. It does not test recognition of signals or the location of real stop lines.
+
+Of the 4,599 validation examples, 128 were first observations without history. For the other 4,471, we applied `plan_for_stop_line` to the mapped plan using the same current speed estimate as the planner. The 16 m limit leaves 12.758 m after subtracting a 2.242 m footprint radius and a 1 m buffer.
+
+| Outcome | Examples |
+|---|---:|
+| Rejected because stopping would require more than 5 m/s² | 189 |
+| Accepted | 4,282 |
+| Accepted plans with adjusted timing | 3,332 |
+| Accepted plans exceeding the travel budget before adjustment | 3,276 |
+| Accepted plans exceeding it after adjustment | 0 |
+
+Travel is the sum of all 12 segment lengths from the ego origin, with a numerical tolerance of 0.00001 m. Braking can begin within the horizon even when an unconstrained plan has enough room for its first six seconds. Real-world stopping performance and changes in obstacle contact rates cannot be inferred from this check.
+
 ## Evaluate a raw training checkpoint
 
 The general evaluator below scores the network outputs before motion fusion and lane guidance. Use it to assess a local training run.

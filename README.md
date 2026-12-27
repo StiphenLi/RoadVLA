@@ -4,7 +4,7 @@
 
 RoadVLA plans a trajectory for the vehicle carrying the cameras. Give it six calibrated RGB views, the current vehicle state and a navigation command. It returns 12 timed waypoints in the vehicle’s coordinate frame, with speed and heading at each step.
 
-SigLIP and Qwen2.5 produce a reference path trained with collision supervision on **nuScenes v1.0-trainval**. For moving maneuvers with a speed history, the planner compares five speed profiles, limits acceleration and braking, and weighs progress against changes in acceleration. You can impose a speed limit or supply current obstacle tracks to check braking alternatives. Localized nuScenes inputs also support lane guidance.
+SigLIP and Qwen2.5 produce a reference path trained with collision supervision on **nuScenes v1.0-trainval**. For moving maneuvers with a speed history, the planner compares five speed profiles, limits acceleration and braking, and weighs progress against changes in acceleration. You can impose a speed limit, specify a stop line or supply current obstacle tracks to check braking alternatives. Localized nuScenes inputs also support lane guidance.
 
 [Install](#install) · [Run the example](#run-the-example) · [Prepare nuScenes](#prepare-nuscenes) · [Train](#train) · [Evaluate](#evaluate) · [Model card](docs/MODEL_CARD.md)
 
@@ -16,13 +16,15 @@ The vehicle starts at **5.92 m/s**. With the command `turn_right`, the six-secon
 
 Changing the constraints changes the plan for the same six images. A speed limit of 4 m/s places the endpoint 22.56 m forward. With a [synthetic stationary obstacle](examples/carla/tracks.json) 14 m ahead instead, the planner selects braking and stops 8.76 m forward. The obstacle is an explicit input added for this example. The cameras did not detect it.
 
-**Research limitation.** The front view shows a red light. The unconstrained turn plan continues through the approach. RoadVLA does not enforce traffic signals. No controller executed these paths.
+The front view shows a red light. The unconstrained turn plan continues through the approach. With a **user-supplied stop line at 16 m**, the plan travels **12.76 m** along the curve and holds position for the final two seconds. The remaining distance accounts for the vehicle footprint and a 1 m margin. The line is hypothetical. RoadVLA does not detect traffic signals or measure the line from the images. No controller executed these paths.
 
-[Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [All 12 planned waypoints](examples/carla/plan.json)
+![Planned travel and speed with and without an explicit stop line](examples/carla/stop-line.png)
+
+[Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [Right turn](examples/carla/plan.json) · [Right turn with a stop line](examples/carla/stop-line.json)
 
 ## Results on nuScenes trainval
 
-The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. No external obstacle tracks or speed limits are supplied for these scores. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
+The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. We selected the planning rules on validation before scoring the internal test split.
 
 | RoadVLA split | Scenes | Examples | ADE ↓ | FDE ↓ | Plans with contact ↓ |
 |---|---:|---:|---:|---:|---:|
@@ -82,9 +84,10 @@ python -m scripts.render_example --plan outputs/plan.json --output outputs/examp
 
 Open `outputs/example.png` or inspect `outputs/plan.json`. See [Inference](docs/INFERENCE.md) to supply localized observations with `--map-root data/nuscenes` or capture another CARLA frame.
 
-Try the same turn under two different constraints. The [planning guide](docs/INFERENCE.md) describes the units, observation format and failure behavior.
+Try the same turn with three different constraints. The [planning guide](docs/INFERENCE.md) describes the units, observation format and failure behavior.
 
 ```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --stop-line-m 16 --output outputs/stop-line.json
 python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --speed-limit-mps 4 --output outputs/limited.json
 python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/tracks.json --output outputs/braking.json
 ```

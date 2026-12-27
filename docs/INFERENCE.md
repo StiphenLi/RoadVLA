@@ -18,9 +18,10 @@ The starting speed is 5.92 m/s. The plan reaches 13.20 m forward and 0.63 m righ
 
 Supply an explicit command from a driver or route planner. The output has `task: ego_trajectory_planning`. The `planning` object records the planning mode and, where applicable, the index of the chosen speed profile. Each waypoint speed is the distance over the preceding half-second divided by 0.5. The output is a research plan in a fixed ego frame. It does not actuate the vehicle.
 
-For the same right turn, try a 4 m/s limit or a synthetic obstacle. Each command starts from the same saved observation.
+For the same right turn, try a stop line, a 4 m/s limit or a synthetic obstacle. Each command starts from the same saved observation.
 
 ```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --stop-line-m 16 --output outputs/stop-line.json
 python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --speed-limit-mps 4 --output outputs/limited.json
 python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/tracks.json --output outputs/braking.json
 ```
@@ -28,10 +29,29 @@ python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views ex
 | Constraint | Forward at 6 s | Right at 6 s | Last interval speed |
 |---|---:|---:|---:|
 | None | 37.20 m | 10.34 m | 6.24 m/s |
+| Stop line at 16 m | 12.74 m | 0.58 m | 0.00 m/s |
 | 4 m/s limit | 22.56 m | 6.37 m | 4.00 m/s |
 | Synthetic obstacle at 14 m | 8.76 m | 0.28 m | 0.00 m/s |
 
-Both options require `ego_state.has_history=true`. A speed limit caps the desired interval speeds before the braking bound is applied. When starting far above the limit, early steps may still exceed it. Use `stop` on its own for an explicit stop.
+All three options require `ego_state.has_history=true`. A speed limit caps the desired interval speeds before the braking bound is applied. When starting far above the limit, early steps may still exceed it. Use `stop` on its own for an explicit stop.
+
+### Stop at a supplied line
+
+Pass `--stop-line-m` when a driver, rule engine or route planner requires a stop. Measure the distance in meters **along the planned route from the current ego origin**. Include the distance to the front of the vehicle. The planner subtracts a radius covering the vehicle footprint and a 1 m buffer. Only use a distance that applies to the selected route. The input is independent of the camera images.
+
+![Planned travel and interval speed on the same right turn](../examples/carla/stop-line.png)
+
+In the [example output](../examples/carla/stop-line.json), the 16 m line leaves 12.76 m of allowed travel. The vehicle follows the curve and reaches 12.74 m forward and 0.58 m right. At 4 s the position stops changing. The speeds from 4.5 through 6 s are zero because they describe the preceding half-second intervals.
+
+Keep the turn command to follow the curved approach. The separate `stop` command uses a straight path. You can combine a line with a speed limit and actor tracks.
+
+```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --speed-limit-mps 4 --stop-line-m 16 --tracks examples/carla/tracks.json --output outputs/combined.json
+```
+
+Here the synthetic obstacle brings planned travel down to 7.85 m. The `stop_line` object records the requested distance, footprint radius, margin, allowed travel, whether the line changed the plan, the braking envelope and the final travel after traffic checks. A distant line can leave the trajectory unchanged. A plan may end while still moving if the stop lies beyond the six-second horizon.
+
+A line too close for the margin and the 5 m/s² braking bound produces an error. For example, 5 m is too close at the example speed. Always check the exit code and choose a fresh output filename. A failed request leaves existing output files untouched. The distance constraint cannot verify the real position of a painted line or determine when to resume.
 
 ### Optional current actor tracks
 

@@ -69,6 +69,7 @@ def run_inference(
     map_root: str | Path | None = None,
     speed_limit_mps: float | None = None,
     tracks_path: str | Path | None = None,
+    stop_line_m: float | None = None,
 ) -> dict[str, object]:
     config = load_config(config_path, overrides=overrides)
     device = resolve_device(device_name if device_name != "auto" else config.project.device)
@@ -139,7 +140,10 @@ def run_inference(
             ego_state=ego_state,
             camera_geometry=camera_geometry,
         )
-    if any(v is not None for v in (map_root, speed_limit_mps, tracks_path)) and prior is None:
+    if (
+        any(v is not None for v in (map_root, speed_limit_mps, tracks_path, stop_line_m))
+        and prior is None
+    ):
         raise ValueError("Planning constraints require the released surround planner")
     if prior is not None:
         from models.planner import plan_trajectory
@@ -167,13 +171,19 @@ def run_inference(
             locations=[supplied.get("map_location")],
         )
         traffic = None
+        line = None
+        if tracks_path is not None or stop_line_m is not None:
+            if not history:
+                raise ValueError("Stop lines and tracks require measured speed history")
+            current_speed = float(recent["speed_mps"]) if recent is not None else ego_speed
+        if stop_line_m is not None:
+            from models.traffic import plan_for_stop_line
+
+            plan, line = plan_for_stop_line(plan, current_speed, stop_line_m, config.training.loss)
         if tracks_path is not None:
             from models.traffic import plan_with_traffic
 
-            if not history:
-                raise ValueError("Traffic planning requires measured speed history")
             tracks = json.loads(Path(tracks_path).read_text(encoding="utf-8"))
-            current_speed = float(recent["speed_mps"]) if recent is not None else ego_speed
             plan, braking = plan_with_traffic(
                 plan,
                 current_speed,
@@ -218,6 +228,11 @@ def run_inference(
             result["map_location"] = supplied["map_location"]
         result["motion_correction_active"] = bool(plan.active[0])
         result["heading_hold_mps"] = 0.1
+        if line is not None:
+            travel = float(speed.double().sum()) * config.data.waypoint_interval
+            if not np.isfinite(travel) or travel > line["max_travel_m"] + 1e-5:
+                raise ValueError("Final plan exceeds the stop line travel budget")
+            result["stop_line"] = {**line, "planned_travel_m": travel}
         if traffic is not None:
             result["traffic_check"] = traffic
         if plan.profile_index is not None:
@@ -269,6 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="nuScenes root for static lane guidance with a localized --views file",
     )
     parser.add_argument(
+        "--stop-line-m",
+        type=float,
+        help="Distance in meters along the route from the ego origin to a required stop line",
+    )
+    parser.add_argument(
         "--tracks", type=Path, help="Current actor boxes and velocities at the reference timestamp"
     )
     parser.add_argument(
@@ -311,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         map_root=args.map_root,
         speed_limit_mps=args.speed_limit_mps,
         tracks_path=args.tracks,
+        stop_line_m=args.stop_line_m,
     )
     destination = resolve_project_path(args.output)
     atomic_write_json(destination, result)
