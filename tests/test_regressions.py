@@ -140,6 +140,18 @@ class RegressionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'delta_parameterization'):
             _validate_config_compatibility({'config': saved}, model)
 
+    def test_current_activation_checkpointing_api_is_preferred(self):
+        from unittest.mock import Mock
+
+        from utils.device import enable_activation_checkpointing
+
+        model = Mock()
+        enable_activation_checkpointing(model)
+        model.activation_checkpointing_enable.assert_called_once_with(
+            activation_checkpointing_kwargs={"use_reentrant": False}
+        )
+        model.gradient_checkpointing_enable.assert_not_called()
+
     def test_checkpointing_uses_nonreentrant_mode_for_frozen_inputs(self):
         class FakeLM(nn.Module):
             def __init__(self):

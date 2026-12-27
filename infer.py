@@ -34,7 +34,7 @@ def preprocess_image(path: str | Path, image_size: int) -> torch.Tensor:
 
 def preprocess_views(path: str | Path, config: ExperimentConfig):
     source = Path(path).resolve()
-    payload = json.loads(source.read_text(encoding="utf-8"))
+    payload = json.loads(source.read_text(encoding="utf-8-sig"))
     return _prepare_views(source, config, payload)
 
 
@@ -44,7 +44,7 @@ def _prepare_views(source, config, payload):
         raise ValueError(f"--views must provide exactly these cameras: {config.data.cameras}")
     pixels, geometry = [], []
     paths: dict[str, str] = {}
-    timestamp = int(payload["reference_timestamp_us"])
+    timestamp = payload["reference_timestamp_us"]
     transform = RoadImageTransform(config.data.image_size)
     for name in config.data.cameras:
         view = views[name]
@@ -88,6 +88,7 @@ def run_inference(
     stop_line_m: float | None = None,
     *,
     planner: Planner | None = None,
+    resume_after_yield: bool = False,
 ) -> dict[str, object]:
     if planner is None:
         config = load_config(config_path, overrides=overrides)
@@ -107,8 +108,9 @@ def run_inference(
         config, device, dtype = planner.c, planner.device, planner.dtype
     camera_geometry = None
     view_paths = None
-    supplied = json.loads(Path(views_path).read_text(encoding="utf-8")) if views_path else {}
+    supplied = json.loads(Path(views_path).read_text(encoding="utf-8-sig")) if views_path else {}
     state = supplied.get("ego_state", {})
+    measured_speed = ego_speed is not None or type(state.get("speed_mps")) in (int, float)
     override_motion = any(v is not None for v in (ego_speed, ego_acceleration, ego_yaw_rate))
     pose = supplied.get("ego_pose", {})
     ego_x = float(pose.get("x", 0.0)) if ego_x is None else ego_x
@@ -126,6 +128,46 @@ def run_inference(
         or ego_speed < 0
     ):
         raise ValueError("Ego inputs must be finite, with non-negative speed")
+    if (command_type is None) == (instruction_text is None):
+        raise ValueError("Provide exactly one of command_type or instruction_text")
+    input_text = instruction_text.strip() if instruction_text is not None else None
+    if input_text == "":
+        raise ValueError("instruction_text must not be empty")
+    command_type = normalize_command_type(
+        input_text if input_text is not None else command_type or ""
+    )
+    model_instruction = render_navigation_instruction("inference", command_type)
+    displayed_instruction = input_text or model_instruction
+    history = state.get("has_history", False)
+    if not isinstance(history, bool):
+        raise ValueError("ego_state.has_history must be a boolean")
+    if history and not measured_speed:
+        raise ValueError("A valid speed history requires an explicit speed_mps or --ego-speed")
+    if not isinstance(resume_after_yield, bool):
+        raise ValueError("resume_after_yield must be a boolean")
+    if resume_after_yield and (
+        tracks_path is None or command_type == "stop" or stop_line_m is not None
+    ):
+        raise ValueError("Resuming requires current tracks and a maneuver without a required stop")
+    if any(v is not None for v in (tracks_path, stop_line_m, speed_limit_mps)) and not history:
+        raise ValueError("Planning constraints require measured speed history")
+    if speed_limit_mps is not None and (
+        command_type == "stop" or not np.isfinite(speed_limit_mps) or speed_limit_mps < 0
+    ):
+        raise ValueError("A finite nonnegative speed limit requires a non-stop command")
+    if stop_line_m is not None and (not np.isfinite(stop_line_m) or stop_line_m <= 0):
+        raise ValueError("Stop line distance must be finite and positive")
+    if map_root is not None and (
+        not all(k in pose for k in ("x", "y", "heading_radians"))
+        or "map_location" not in supplied
+    ):
+        raise ValueError("Provide a localized ego_pose and map_location in --views")
+    tracks = None
+    if tracks_path is not None:
+        from models.traffic import parse_tracks
+
+        observation = json.loads(Path(tracks_path).read_text(encoding="utf-8-sig"))
+        tracks = parse_tracks(observation, supplied.get("reference_timestamp_us"))
     if config.data.cameras:
         if views_path is None or image_path is not None:
             raise ValueError("A surround profile requires --views JSON, without --image")
@@ -139,16 +181,6 @@ def run_inference(
             raise ValueError("A single-camera profile requires --image, without --views")
         pixel_values = preprocess_image(image_path, config.data.image_size)
     pixel_values = pixel_values.to(device)
-    if (command_type is None) == (instruction_text is None):
-        raise ValueError("Provide exactly one of command_type or instruction_text")
-    input_text = instruction_text.strip() if instruction_text is not None else None
-    if input_text == "":
-        raise ValueError("instruction_text must not be empty")
-    command_type = normalize_command_type(
-        input_text if input_text is not None else command_type or ""
-    )
-    model_instruction = render_navigation_instruction("inference", command_type)
-    displayed_instruction = input_text or model_instruction
     if planner is None:
         model, tokenizer = build_model_and_tokenizer(config)
         weights = load_checkpoint(resolve_project_path(checkpoint_path), model, map_location="cpu")
@@ -183,14 +215,6 @@ def run_inference(
     if prior is not None:
         from models.planner import plan_trajectory
 
-        history = state.get("has_history", False)
-        if not isinstance(history, bool):
-            raise ValueError("ego_state.has_history must be a boolean")
-        if map_root is not None and (
-            not all(k in pose for k in ("x", "y", "heading_radians"))
-            or "map_location" not in supplied
-        ):
-            raise ValueError("Provide a localized ego_pose and map_location in --views")
         recent = None if override_motion else supplied.get("recent_motion")
         plan = plan_trajectory(
             output,
@@ -208,29 +232,27 @@ def run_inference(
         traffic = None
         line = None
         if tracks_path is not None or stop_line_m is not None:
-            if not history:
-                raise ValueError("Stop lines and tracks require measured speed history")
             current_speed = float(recent["speed_mps"]) if recent is not None else ego_speed
         if stop_line_m is not None:
             from models.traffic import plan_for_stop_line
 
             plan, line = plan_for_stop_line(plan, current_speed, stop_line_m, config.training.loss)
-        if tracks_path is not None:
-            from models.traffic import plan_with_traffic
+        if tracks is not None:
+            from models.traffic import traffic_decision
 
-            tracks = json.loads(Path(tracks_path).read_text(encoding="utf-8"))
-            plan, braking = plan_with_traffic(
+            plan, traffic = traffic_decision(
                 plan,
                 current_speed,
                 tracks,
-                supplied.get("reference_timestamp_us"),
                 config.training.loss,
+                resume_after_yield=resume_after_yield,
             )
-            traffic = {"actors": len(tracks["actors"]), "braking_profile_mps2": braking}
         trajectory, yaw, speed = plan.trajectory[0].cpu(), plan.yaw[0].cpu(), plan.speed[0].cpu()
     else:
         trajectory = output.trajectory[0].float().cpu()
         yaw, speed = output.yaw[0].float().cpu(), output.speed[0].float().cpu()
+    if not all(torch.isfinite(t).all() for t in (trajectory, yaw, speed)) or (speed < 0).any():
+        raise ValueError("Cannot emit invalid waypoints, headings or speeds")
     result: dict[str, object] = {
         "image": str(Path(image_path).resolve()),
         "views": view_paths,
@@ -327,6 +349,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--tracks", type=Path, help="Current actor boxes and velocities at the reference timestamp"
     )
     parser.add_argument(
+        "--resume-after-yield",
+        action="store_true",
+        help="With --tracks, allow bounded acceleration after a crossing clears",
+    )
+    parser.add_argument(
         "--speed-limit-mps",
         type=float,
         help="Limit planned speed in m/s, subject to the braking bound (requires motion history)",
@@ -366,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         map_root=args.map_root,
         speed_limit_mps=args.speed_limit_mps,
         tracks_path=args.tracks,
+        resume_after_yield=args.resume_after_yield,
         stop_line_m=args.stop_line_m,
     )
     destination = resolve_project_path(args.output)

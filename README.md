@@ -22,6 +22,14 @@ The front view shows a red light. The unconstrained turn plan continues through 
 
 [Six input images](examples/carla/) · [Calibration and vehicle state](examples/carla/views.json) · [Right turn](examples/carla/plan.json) · [Right turn with a stop line](examples/carla/stop-line.json)
 
+### Yielding to a crossing vehicle
+
+A [synthetic actor](examples/carla/crossing.json) starts 14 m ahead and 8 m to the right, moving left at 4 m/s. Both plans brake for three seconds. Braking alone limits travel to **8.77 m**. With [optional recovery](docs/INFERENCE.md#yield-and-resume), the plan accelerates again after 3 s and travels **20.45 m** over six seconds. The planner checks the complete path against every supplied track, including motion between waypoints.
+
+![Distance and speed for the same synthetic crossing with braking alone and with recovery](examples/carla/yield.png)
+
+This experiment isolates the moving obstacle. The track is an external input and the visible traffic signal is outside the experiment. Recovery is off by default and incompatible with an explicit stop or a stop line. [Inspect the plan](examples/carla/yield.json) or compare requests 6 and 7 in the [sequence example](#process-several-observations-in-one-session).
+
 ## Results on nuScenes trainval
 
 The benchmark uses **six cameras, a navigation command, ego pose history and a static nuScenes map**. One checkpoint contains the six-camera network, motion prior and learned progress cost. The benchmark supplies no stop lines, external tracks or speed limits. The planner estimates speed and turn rate from recent poses, brakes on an explicit stop command and uses connected lanes to refine turns and lane following. The planner aligns the first segments with measured motion while preserving the selected speed profile. We selected the planning rules on validation before scoring the internal test split.
@@ -96,7 +104,7 @@ python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views ex
 
 ### Process several observations in one session
 
-Use the [sample request list](examples/carla/requests.json) to plan five maneuvers with one model load. Each request runs on its own six views. Compact mode precomputes all ten supported Qwen prompts and releases the language encoder before the first frame.
+Use the [sample request list](examples/carla/requests.json) to run seven requests with one model load. The examples reuse the same six views and vary the command and constraints. Compact mode precomputes all ten supported Qwen prompts and releases the language encoder before the first frame.
 
 ```sh
 python -m scripts.plan_sequence --requests examples/carla/requests.json --output outputs/carla-sequence --compact

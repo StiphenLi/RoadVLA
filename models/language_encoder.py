@@ -10,6 +10,7 @@ from torch import nn
 
 from models.revisions import REVISIONS
 from utils.config import LanguageConfig
+from utils.device import enable_activation_checkpointing
 
 
 @dataclass
@@ -94,9 +95,7 @@ class QwenLanguageEncoder(nn.Module):
             )
         self._configure_trainability(config)
         if config.gradient_checkpointing:
-            self.model.gradient_checkpointing_enable(
-                gradient_checkpointing_kwargs={"use_reentrant": False}
-            )
+            enable_activation_checkpointing(self.model)
             if hasattr(self.model.config, "use_cache"):
                 self.model.config.use_cache = False
         if config.use_lora:

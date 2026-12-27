@@ -5,10 +5,10 @@
 ## Preflight
 
 ```sh
-python -m scripts.verify_setup --config configs/surround.yaml --require-dataset --require-cuda --check-images --check-models --set data.batch_size=8 --set training.gradient_accumulation_steps=1
+python -m scripts.verify_setup --config configs/surround.yaml --require-dataset --require-cuda --check-maps --check-images --check-models --set data.batch_size=8 --set training.gradient_accumulation_steps=1
 ```
 
-This decodes every manifest image and exercises the actual model on a training batch. Corrupt or missing inputs should be repaired before training. The reported run used all records in the three generated manifests. No image rejection filter was applied during training.
+The check reports raw keyframes first, then records by split. A surround record contains six views. With `--check-images`, it decodes each image and compares its dimensions with the calibration. The model check runs a forward and backward pass on a training batch without updating weights. Corrupt or missing inputs should be repaired before training. The reported run used all records in the three generated manifests. No image rejection filter was applied during training.
 
 ## Ten-epoch recipe
 

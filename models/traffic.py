@@ -4,11 +4,13 @@ import math
 
 import torch
 
-from models.collision import rectangle_separation, sampled_collision_geometry
+from models.collision import rectangle_separation
 from models.speed_adjust import AdjustedPlan
+from models.swept import blocked_intervals
 
 
-def _tracks(observation, timestamp_us):
+def parse_tracks(observation, timestamp_us) -> torch.Tensor:
+    """Validate measured actor states before loading a model or planning."""
     if (
         not isinstance(observation, dict)
         or set(observation) != {"timestamp_us", "actors"}
@@ -32,7 +34,10 @@ def _tracks(observation, timestamp_us):
         ):
             raise ValueError("Expected finite observations and positive actor dimensions")
         rows.append(row)
-    return torch.tensor(rows, dtype=torch.float32)
+    tracks = torch.tensor(rows, dtype=torch.float32)
+    if not torch.isfinite(tracks).all() or (tracks[:, 3:5] <= 0).any():
+        raise ValueError("Actor geometry exceeds the supported numeric range")
+    return tracks
 
 
 def _route(path):
@@ -130,46 +135,93 @@ def _retime(path, speed):
     )
     distance = torch.minimum(arc.diff(), increments.clamp_min(0.0)).cumsum(1)
     points = _sample(xy, arc, distance)
-    return torch.cat((path[None], points), 0)
+    return torch.cat((path[None], points), 0), distance
+
+
+def _resume(path, distance, earliest, tracks, current_speed, config):
+    """Keep the chosen braking prefix, then approach nominal speed from below."""
+    if earliest >= 12:
+        return None
+    xy, arc = _route(path)
+    attempts = torch.arange(earliest, 12)
+    increments = distance.diff(prepend=distance.new_zeros(1)).expand(len(attempts), -1).clone()
+    for j in range(earliest, 12):
+        # At most +2 m/s² over 0.5 s means +0.5 m of travel per interval.
+        # Speeds use endpoint displacement. On bends it is shorter than
+        # the distance measured along the polyline.
+        end = increments[:, :j].sum(1)
+        start = end - increments[:, j - 1]
+        previous = (_sample(xy, arc, end) - _sample(xy, arc, start)).norm(dim=1)
+        step = torch.minimum(previous + 0.5, arc[j + 1] - arc[j])
+        increments[:, j] = torch.where(attempts <= j, step, increments[:, j])
+    points = _sample(xy, arc, increments.cumsum(1))
+    speed, yaw = _motion(points)
+    change = 2 * speed.diff(dim=1, prepend=speed.new_full((len(attempts), 1), current_speed))
+    feasible = ((change >= -5.0001) & (change <= 3.0001)).all(1)
+    after = torch.arange(12)[None, :] >= attempts[:, None]
+    feasible &= (~after | (change <= 2.0001)).all(1)
+    feasible &= (speed <= 2 * arc.diff() + 1e-5).all(1)
+    feasible &= (speed.sum(1) * 0.5 > distance[-1] + 1e-3)
+    feasible &= ~blocked_intervals(points, yaw, tracks, config, margin=0.5).any(1)
+    if not feasible.any():
+        return None
+    winner = int(feasible.int().argmax())
+    return points[winner], speed[winner], yaw[winner], float(attempts[winner]) * 0.5
 
 
 @torch.inference_mode()
-def plan_with_traffic(path: AdjustedPlan, current_speed, observation, timestamp_us, config):
-    """Use only instantaneous measured boxes and inertial velocities, never logged futures."""
-    if len(path.trajectory) != 1 or not math.isfinite(current_speed) or current_speed < 0:
+def traffic_decision(
+    path: AdjustedPlan, current_speed, tracks, config, *, resume_after_yield=False
+):
+    """Check all tracks and optionally recover progress after the conflict interval."""
+    if (
+        path.trajectory.shape != (1, 12, 2) or path.yaw.shape != (1, 12)
+        or not torch.isfinite(path.trajectory).all() or not torch.isfinite(path.yaw).all()
+        or not math.isfinite(current_speed) or current_speed < 0
+    ):
         raise ValueError("Traffic planning requires one plan with a valid measured speed")
-    tracks = _tracks(observation, timestamp_us)
     ego = torch.tensor(
         [config.ego_center_offset_meters, 0, 0, config.ego_length_meters, config.ego_width_meters]
     )
     if (rectangle_separation(ego, tracks[:, :5]) <= 0).any():
         raise ValueError("Current footprints overlap. No clear initial pose")
-    boxes = tracks[:, None, :5].expand(-1, 13, -1).clone()
-    boxes[:, :, :2] += tracks[:, None, 5:] * (torch.arange(13) * 0.5)[None, :, None]
-    paths = _retime(path.trajectory[0].cpu().float(), current_speed)
+    nominal = path.trajectory[0].cpu().float()
+    paths, stations = _retime(nominal, current_speed)
     speed, yaw = _motion(paths)
     yaw[0] = path.yaw[0].cpu()
-    n = len(paths)
-    steps = torch.ones(n, 13, dtype=torch.bool)
-    gap, valid, _ = sampled_collision_geometry(
-        paths,
-        yaw,
-        boxes.expand(n, -1, -1, -1),
-        steps[:, None, :].expand(n, len(tracks), 13),
-        steps,
-        steps[:, 1:],
-        config,
-    )
-    clear = ~((gap <= 0) & valid).flatten(1).any(1)
+    blocked = blocked_intervals(paths, yaw, tracks, config)
+    clear = ~blocked.any(1)
     if not clear.any():
         raise ValueError("No tested speed profile clears the supplied tracks. No plan emitted")
     selected = int(clear.int().argmax())
+    info: dict[str, int | float | None] = {
+        "actors": len(tracks),
+        "braking_profile_mps2": selected,
+        "resume_after_s": None,
+    }
     if not selected:
-        return path, 0
-
-    def pick(tensor):
-        return tensor[selected : selected + 1].to(path.trajectory)
-
+        return path, info
+    chosen = paths[selected], speed[selected], yaw[selected]
+    stationary = (tracks[:, 5:] == 0).all(1)
+    if resume_after_yield and stationary.any():
+        # An unrelated moving track must not trigger recovery from a fixed blockage.
+        resume_after_yield = not blocked_intervals(
+            paths[:1], yaw[:1], tracks[stationary], config
+        ).any()
+    if resume_after_yield:
+        earliest = int(torch.where(blocked[0])[0][-1]) + 1
+        recovery = _resume(nominal, stations[selected - 1], earliest, tracks, current_speed, config)
+        if recovery is not None:
+            chosen = recovery[:3]
+            info["resume_after_s"] = recovery[3]
+    points, velocity, angles = (v[None].to(path.trajectory) for v in chosen)
     return AdjustedPlan(
-        pick(paths), pick(speed), pick(yaw), path.active, path.map_active, path.profile_index
-    ), selected
+        points, velocity, angles, path.active, path.map_active, path.profile_index
+    ), info
+
+
+def plan_with_traffic(path: AdjustedPlan, current_speed, observation, timestamp_us, config):
+    """Preserve the braking-only API for callers that consume a profile index."""
+    tracks = parse_tracks(observation, timestamp_us)
+    plan, info = traffic_decision(path, current_speed, tracks, config)
+    return plan, info["braking_profile_mps2"]

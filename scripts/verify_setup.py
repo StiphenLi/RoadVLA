@@ -146,14 +146,14 @@ def main(argv: list[str] | None = None) -> int:
         if check_data:
             from dataset.validation import validate_manifests
 
-            if args.check_images:
-                print("Checking nuScenes tables and raw image paths...", flush=True)
+            print("Checking nuScenes tables and raw image paths...", flush=True)
 
             if config.data.version == "v1.0-trainval":
                 from dataset.download_nuscenes_trainval import verify_dataset
 
                 errors, expected, available = verify_dataset(
-                    dataset_root, config.data.cameras or [config.data.camera])
+                    dataset_root, config.data.cameras or [config.data.camera], show_progress=True
+                )
                 checks.append(Check("dataset:raw", not errors and expected > 0,
                                     "; ".join(errors) or f"Camera images {available}/{expected}"))
             else:
@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                 checks.append(Check("dataset:raw", not errors, "; ".join(errors) or "mini tables/images"))
             summary = validate_manifests(
                 config, check_images=args.check_images, require_full_corpus=True,
-                show_progress=args.check_images,
+                show_progress=True,
             )
             for split, stats in summary.items():
                 checks.append(Check(f"manifest:{split}", True, str(stats)))
@@ -185,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_models and all(check.ok or not check.required for check in checks):
         try:
+            print("Loading backbones and checking a forward/backward pass...", flush=True)
             checks.append(model_check(config))
         except Exception as error:
             checks.append(Check("model:forward_backward", False, str(error)))

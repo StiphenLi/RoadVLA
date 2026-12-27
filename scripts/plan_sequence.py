@@ -22,13 +22,20 @@ def read_requests(source: Path) -> list[dict]:
     if not isinstance(records, list) or not records:
         raise ValueError("Expected a nonempty JSON array of planning requests")
     required = {"views", "command"}
-    optional = {"tracks", "speed_limit_mps", "stop_line_m"}
+    optional = {"tracks", "speed_limit_mps", "stop_line_m", "resume_after_yield"}
     for index, row in enumerate(records, start=1):
         if not isinstance(row, dict) or not required <= row.keys() <= required | optional:
             raise ValueError(f"Request {index} has missing or unknown fields")
         if not isinstance(row["command"], str):
             raise ValueError(f"Request {index} requires a navigation command")
         row["command"] = normalize_command_type(row["command"])
+        resume = row.get("resume_after_yield", False)
+        if not isinstance(resume, bool) or (
+            resume and ("tracks" not in row or "stop_line_m" in row or row["command"] == "stop")
+        ):
+            raise ValueError(f"Invalid resume_after_yield in request {index}")
+        if row["command"] == "stop" and "speed_limit_mps" in row:
+            raise ValueError(f"A stop uses its own braking rule in request {index}")
         for key in ("speed_limit_mps", "stop_line_m"):
             if key in row:
                 v = row[key]
@@ -71,6 +78,7 @@ def run(requests: Path, output: Path, device="auto", *, compact=False, map_root=
                 WEIGHTS,
                 views_path=row["views"],
                 tracks_path=row.get("tracks"),
+                resume_after_yield=row.get("resume_after_yield", False),
                 stop_line_m=row.get("stop_line_m"),
                 speed_limit_mps=row.get("speed_limit_mps"),
                 map_root=map_root,

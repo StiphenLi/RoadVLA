@@ -171,7 +171,9 @@ def verify_metadata(root: str | Path) -> list[str]:
     return errors
 
 
-def verify_dataset(root: str | Path, cameras: Sequence[str] = ("CAM_FRONT",)) -> tuple[list[str], int, int]:
+def verify_dataset(
+    root: str | Path, cameras: Sequence[str] = ("CAM_FRONT",), *, show_progress: bool = False
+) -> tuple[list[str], int, int]:
     root = Path(root)
     errors = verify_metadata(root)
     if errors:
@@ -183,7 +185,9 @@ def verify_dataset(root: str | Path, cameras: Sequence[str] = ("CAM_FRONT",)) ->
     if not expected:
         return ["Metadata references no requested camera keyframes"], 0, 0
     missing: list[Path] = []
-    for relative in expected:
+    for relative in tqdm(
+        expected, desc="Checking keyframes", unit="image", mininterval=1, disable=not show_progress
+    ):
         path = root / relative
         if not path.is_file() or path.stat().st_size == 0:
             missing.append(relative)

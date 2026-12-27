@@ -9,6 +9,15 @@ from typing import Any
 import torch
 
 
+def enable_activation_checkpointing(model: Any) -> None:
+    """Use non-reentrant recomputation for frozen inputs on Transformers 4 and 5."""
+    enable = getattr(model, "activation_checkpointing_enable", None)
+    if callable(enable):
+        enable(activation_checkpointing_kwargs={"use_reentrant": False})
+    else:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+
+
 def resolve_device(requested: str = "auto") -> torch.device:
     requested = requested.lower()
     if requested == "auto":
@@ -84,4 +93,3 @@ def memory_summary(device: torch.device) -> dict[str, float]:
         "reserved_gb": torch.cuda.memory_reserved(device) / scale,
         "peak_allocated_gb": torch.cuda.max_memory_allocated(device) / scale,
     }
-

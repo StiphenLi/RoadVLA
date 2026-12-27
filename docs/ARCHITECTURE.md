@@ -122,7 +122,15 @@ A [supplied stop line](INFERENCE.md#stop-at-a-supplied-line) constrains travel a
 
 The planner uses a braking envelope of 2 m/s², increasing it if the initial stopping distance exceeds the budget. It rejects a request that would require more than 5 m/s². It keeps the nominal prefix while each step leaves room for braking at that interval's speed. At the first conflicting step it solves `v Δt + v² / (2 b) = remaining distance` for the highest cruise speed compatible with subsequent braking. If already above that speed, it begins braking within the interval. The resulting travel increments cannot exceed the original increments. Arc-length interpolation places the waypoints back on the route. The reported speeds use the resulting chord lengths.
 
-With [optional current tracks](INFERENCE.md#optional-current-actor-tracks), a separate pass after any stop line adjustment checks the nominal path and five braking envelopes from 1 through 5 m/s². It samples the path by arc length and checks oriented rectangles at 0.1 s intervals using constant actor velocities and headings. This pass can slow a plan or reject it. It cannot steer around a blockage, model reactions or detect all contacts between sample times.
+### Track interval checks
+
+With [optional current tracks](INFERENCE.md#optional-current-actor-tracks), the planner samples the route by arc length and checks its nominal timing and five braking envelopes from 1 through 5 m/s². It checks each half-second interval against the actors supplied at the current timestamp. Positions interpolate linearly. The ego heading follows the shortest rotation. Other actors hold their headings and ground velocities.
+
+For fixed orientations, [the interval checker](../models/swept.py) intersects the times of overlap on all four rectangle axes. For a turning vehicle it bounds corner motion around the midpoint orientation using the footprint radius and half the angular change, including the center offset. It bisects ambiguous intervals up to eight times. Remaining ambiguity at roughly 2 ms counts as blocked, which can reject a close pass. It checks only the supplied tracks and assumed geometry. It cannot steer around a blockage or model reactions.
+
+The optional [yield maneuver](INFERENCE.md#yield-and-resume) keeps the selected braking prefix and tries recovery at half-second boundaries. It measures the preceding displacement on bends, limits the recovery speed increase to 1 m/s per interval and caps each speed at the original plan's value. A new check applies 0.5 m of additional separation on the projection axes throughout the candidate. The first qualifying release that improves progress is selected.
+
+This pass runs only with external tracks. The nuScenes training loss and release benchmark continue to use their original sampled annotation protocol. Neither receives external tracks as planning inputs.
 
 ## Static lane guidance
 

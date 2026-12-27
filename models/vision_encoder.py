@@ -9,6 +9,7 @@ from torch import nn
 
 from models.revisions import REVISIONS
 from utils.config import VisionConfig
+from utils.device import enable_activation_checkpointing
 
 
 @dataclass
@@ -81,10 +82,11 @@ class SiglipVisionEncoder(nn.Module):
                 f"hidden_size={self.output_dim}"
             )
         self._configure_trainability(config)
-        if config.gradient_checkpointing and hasattr(self.model, "gradient_checkpointing_enable"):
-            self.model.gradient_checkpointing_enable(
-                gradient_checkpointing_kwargs={"use_reentrant": False}
-            )
+        if config.gradient_checkpointing and (
+            hasattr(self.model, "activation_checkpointing_enable")
+            or hasattr(self.model, "gradient_checkpointing_enable")
+        ):
+            enable_activation_checkpointing(self.model)
 
     def _configure_trainability(self, config: VisionConfig) -> None:
         for parameter in self.model.parameters():

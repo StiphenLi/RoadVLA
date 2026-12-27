@@ -34,13 +34,15 @@ def resolve_manifest_asset(
     path = Path(asset_path)
     if path.is_absolute():
         return path
-    candidates = []
-    if dataset_root is not None:
-        candidates.append(Path(dataset_root) / path)
-    candidates.append(Path(manifest_path).resolve().parent / path)
-    candidates.append(project_root() / path)
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate.resolve()
-    return candidates[0].resolve()
-
+    # Most camera paths are relative to the dataset. Avoid resolving both
+    # fallback roots on every image when the first candidate exists.
+    primary = Path(dataset_root) / path if dataset_root is not None else None
+    if primary is not None and primary.exists():
+        return primary.resolve()
+    local = Path(manifest_path).resolve().parent / path
+    if local.exists():
+        return local.resolve()
+    project = project_root() / path
+    if project.exists():
+        return project.resolve()
+    return (primary if primary is not None else local).resolve()

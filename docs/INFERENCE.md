@@ -23,13 +23,13 @@ python -m scripts.plan_sequence --requests examples/carla/requests.json --output
 python -m scripts.plan_sequence --requests examples/carla/requests.json --output outputs/compact --compact
 ```
 
-Each request requires `views` and `command`. Optional fields are `tracks`, `speed_limit_mps` and `stop_line_m`. Paths to views and tracks resolve relative to the request list. Image paths resolve relative to the corresponding views file. To apply static guidance to localized nuScenes inputs, add `--map-root data/nuscenes`. Use a fresh output directory. The runner stops at the first failed request, keeps previously completed plans and writes `summary.json` only on success.
+Each request requires `views` and `command`. Optional fields are `tracks`, `speed_limit_mps`, `stop_line_m` and the boolean `resume_after_yield`. Paths to views and tracks resolve relative to the request list. Image paths resolve relative to the corresponding views file. To apply static guidance to localized nuScenes inputs, add `--map-root data/nuscenes`. Use a fresh output directory. The runner stops at the first failed request, keeps previously completed plans and writes `summary.json` only on success.
 
 The compact runner evaluates the ten built-in navigation prompts individually in the loaded model's precision. It keeps the resulting token states in memory and drops Qwen before processing images. The table is local to that model instance. It uses exact token IDs and attention masks and accepts one unpadded prompt at a time. It rejects unknown inputs. Keep the normal model for training, custom prompts and batched evaluation. The checkpoint and pinned language backbone are still required at startup.
 
 ### Local timing
 
-We ran the five sample requests followed by left turn, lane following and straight commands on the same CARLA snapshot, repeating that eight-request sequence five times. Both processes used the same checkpoint on one RTX 4090. All 40 pairs of output JSON files matched exactly.
+We ran the first five sample requests followed by left turn, lane following and straight commands on the same CARLA snapshot, repeating that eight-request sequence five times. Both processes used the same checkpoint on one RTX 4090. All 40 pairs of output JSON files matched exactly.
 
 | Measurement | Standard | Compact |
 |---|---:|---:|
@@ -91,6 +91,25 @@ The [example track](../examples/carla/tracks.json) is a synthetic test input. It
 
 The planner checks the nominal plan and five braking alternatives against constant-velocity boxes, starting with the least braking. `traffic_check.braking_profile_mps2` is zero if the nominal path passes and otherwise identifies the chosen braking envelope. If the current boxes overlap or all candidates fail, the command exits with an error before writing a new plan. Use a fresh output path and check the exit code. No track is inferred automatically. The benchmark supplies no tracks.
 
+### Yield and resume
+
+Use `--resume-after-yield` only for a moving conflict when the route is otherwise permitted. This research option requires measured motion and current tracks. The command rejects an explicit `stop`, a supplied stop line or missing tracks. It works with a speed limit. For the sequence runner, set `"resume_after_yield": true` on the individual request.
+
+```sh
+python -m infer --checkpoint checkpoints/roadvla-surround.safetensors --views examples/carla/views.json --command turn_right --tracks examples/carla/crossing.json --resume-after-yield --output outputs/yield.json
+```
+
+In the [crossing example](../examples/carla/crossing.json), the actor moves left across the route at 4 m/s. Compare outputs `000006.json` and `000007.json` from the [sample sequence](#repeated-inference).
+
+| Crossing response | Total travel | Speed over final 0.5 s | Recovery begins |
+|---|---:|---:|---:|
+| Brake only | 8.77 m | 0.00 m/s | None |
+| [Yield and resume](../examples/carla/yield.json) | 20.45 m | 6.24 m/s | 3.0 s |
+
+The planner keeps a braking prefix through the last conflicting interval of the nominal route. It tries later releases if necessary. Each candidate must pass the [interval checks](ARCHITECTURE.md#track-interval-checks) with an extra 0.5 m margin. If none qualifies, the braking plan remains in effect. `traffic_check.resume_after_s` records the release time in seconds from the observation, or `null` for no recovery. A stationary obstruction on the nominal route disables recovery.
+
+The crossing is synthetic and independent of the image content. The planner assumes constant velocities and headings for supplied actors. It cannot infer right of way, predict sudden motion or authorize crossing the red light visible in the example. No vehicle followed this plan.
+
 ## Observation contract
 
 Use [views.json](../examples/carla/views.json) as a complete template. Supply six distinct image paths. Each file must match its calibrated width and height. The keys in `views` must match `CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`, `CAM_BACK`, `CAM_BACK_LEFT` and `CAM_BACK_RIGHT`.
@@ -100,7 +119,7 @@ Use [views.json](../examples/carla/views.json) as a complete template. Supply si
 | `reference_timestamp_us` | Reference time in microseconds |
 | `ego_pose` | Global x, y in meters and counter-clockwise heading in radians |
 | `ego_state` | Current speed in m/s, acceleration in m/s² and yaw rate in rad/s |
-| `ego_state.has_history` | Boolean indicating a valid speed history. Omitted or false disables learned motion fusion and measured-speed correction. |
+| `ego_state.has_history` | Set to true only with a measured `speed_mps` or explicit `--ego-speed`. Omitted or false disables learned motion fusion and measured-speed correction. |
 | `recent_motion` | Optional top-level object containing `speed_mps`, `yaw_rate_rps` and optionally `acceleration_mps2` and `course_offset_rad`, measured at the reference time from past poses |
 | `image_path` | Absolute path or path relative to the JSON file |
 | `width`, `height`, `intrinsic` | Original resolution and 3 × 3 calibration matrix in pixels |

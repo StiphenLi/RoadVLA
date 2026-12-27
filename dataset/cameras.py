@@ -24,7 +24,9 @@ def camera_features(view: Mapping[str, Any], reference_timestamp_us: int) -> lis
     """
     transform = np.asarray(view["ego_from_camera"], dtype=np.float64)
     intrinsic = np.asarray(view["intrinsic"], dtype=np.float64).copy()
-    width, height = int(view["width"]), int(view["height"])
+    width, height = view["width"], view["height"]
+    if any(type(v) is not int for v in (width, height, reference_timestamp_us, view["timestamp_us"])):
+        raise ValueError("Expected integer image dimensions and timestamps in microseconds")
     if transform.shape != (4, 4) or intrinsic.shape != (3, 3) or min(width, height) <= 0:
         raise ValueError("Invalid camera transform, intrinsics or image dimensions")
     if not np.isfinite(transform).all() or not np.isfinite(intrinsic).all():
@@ -36,6 +38,8 @@ def camera_features(view: Mapping[str, Any], reference_timestamp_us: int) -> lis
         raise ValueError("ego_from_camera must be a rigid transform")
     if intrinsic[0, 0] <= 0 or intrinsic[1, 1] <= 0:
         raise ValueError("Camera focal lengths must be positive")
+    if not np.allclose(intrinsic[2], [0, 0, 1], atol=1e-6) or np.linalg.det(intrinsic) <= 0:
+        raise ValueError("Expected a nonsingular camera intrinsic matrix with last row [0, 0, 1]")
     intrinsic[0] /= width
     intrinsic[1] /= height
     offset = (int(view["timestamp_us"]) - reference_timestamp_us) / 1_000_000.0

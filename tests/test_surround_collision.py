@@ -182,6 +182,26 @@ class SurroundIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             validate_manifests(self.config)
 
+    def test_preflight_checks_resolution_against_calibration(self):
+        from PIL import Image
+
+        from dataset.validation import validate_manifests
+
+        Image.new("RGB", (24, 32)).save(self.root / "CAM_BACK.png")
+        with self.assertRaisesRegex(ValueError, "image dimensions differ"):
+            validate_manifests(self.config, check_images=True)
+
+    def test_preflight_rejects_reused_camera_images(self):
+        from dataset.manifest import read_manifest, write_manifest
+        from dataset.validation import validate_manifests
+
+        path = self.config.data.train_manifest
+        rows = read_manifest(path)
+        rows[0].camera_views["CAM_BACK"]["image_path"] = "CAM_FRONT.png"
+        write_manifest(path, rows)
+        with self.assertRaisesRegex(ValueError, "duplicate camera image"):
+            validate_manifests(self.config)
+
     def test_empty_annotated_scene_round_trips_without_pickle(self):
         empty = {"source": "nuscenes_annotations", "coordinate_frame": "ego", "interval_seconds": .5,
                  "observation_mask": [True, True, True], "agents": []}

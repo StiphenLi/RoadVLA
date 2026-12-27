@@ -1,0 +1,130 @@
+{
+  "image": "CAM_FRONT.jpg",
+  "views": {
+    "CAM_FRONT": "CAM_FRONT.jpg",
+    "CAM_FRONT_LEFT": "CAM_FRONT_LEFT.jpg",
+    "CAM_FRONT_RIGHT": "CAM_FRONT_RIGHT.jpg",
+    "CAM_BACK": "CAM_BACK.jpg",
+    "CAM_BACK_LEFT": "CAM_BACK_LEFT.jpg",
+    "CAM_BACK_RIGHT": "CAM_BACK_RIGHT.jpg"
+  },
+  "navigation_command": {
+    "command_type": "turn_right",
+    "text": "Navigation command: turn right at the next permitted junction.",
+    "model_text": "Navigation command: turn right at the next permitted junction.",
+    "source": "inference_input",
+    "target_independent": true
+  },
+  "task": "ego_trajectory_planning",
+  "coordinate_frame": "ego",
+  "coordinate_convention": {
+    "x": "forward_meters",
+    "y": "left_meters"
+  },
+  "ego_pose_input": {
+    "x": 302.8918762207031,
+    "y": -133.2400360107422,
+    "heading_radians": -2.7339776906685547e-07
+  },
+  "waypoint_interval_seconds": 0.5,
+  "trajectory": [
+    {
+      "time": 0.5,
+      "x": 2.711215019226074,
+      "y": -0.010323460213840008,
+      "yaw": -0.003807669272646308,
+      "speed": 5.422469615936279
+    },
+    {
+      "time": 1.0,
+      "x": 4.921688556671143,
+      "y": -0.06378214061260223,
+      "yaw": -0.024179551750421524,
+      "speed": 4.422239780426025
+    },
+    {
+      "time": 1.5,
+      "x": 6.632040500640869,
+      "y": -0.1177360936999321,
+      "yaw": -0.0315350703895092,
+      "speed": 3.422405481338501
+    },
+    {
+      "time": 2.0,
+      "x": 7.841902732849121,
+      "y": -0.1753862500190735,
+      "yaw": -0.047614168375730515,
+      "speed": 2.4224698543548584
+    },
+    {
+      "time": 2.5,
+      "x": 8.552331924438477,
+      "y": -0.20923832058906555,
+      "yaw": -0.04761415347456932,
+      "speed": 1.4224705696105957
+    },
+    {
+      "time": 3.0,
+      "x": 8.764827728271484,
+      "y": -0.21936377882957458,
+      "yaw": -0.047614142298698425,
+      "speed": 0.42547380924224854
+    },
+    {
+      "time": 3.5,
+      "x": 9.476757049560547,
+      "y": -0.25328734517097473,
+      "yaw": -0.04761417210102081,
+      "speed": 1.4254741668701172
+    },
+    {
+      "time": 4.0,
+      "x": 10.68595027923584,
+      "y": -0.34385785460472107,
+      "yaw": -0.0747620016336441,
+      "speed": 2.4251608848571777
+    },
+    {
+      "time": 4.5,
+      "x": 12.392446517944336,
+      "y": -0.48808708786964417,
+      "yaw": -0.08431737124919891,
+      "speed": 3.4251606464385986
+    },
+    {
+      "time": 5.0,
+      "x": 14.58878231048584,
+      "y": -0.7494508028030396,
+      "yaw": -0.11844289302825928,
+      "speed": 4.423664569854736
+    },
+    {
+      "time": 5.5,
+      "x": 17.26805877685547,
+      "y": -1.162514328956604,
+      "yaw": -0.1529654860496521,
+      "speed": 5.421860694885254
+    },
+    {
+      "time": 6.0,
+      "x": 20.32205581665039,
+      "y": -1.8052945137023926,
+      "yaw": -0.2074439972639084,
+      "speed": 6.241815090179443
+    }
+  ],
+  "lane_guidance_active": false,
+  "motion_correction_active": true,
+  "heading_hold_mps": 0.1,
+  "traffic_check": {
+    "actors": 1,
+    "braking_profile_mps2": 2,
+    "resume_after_s": 3.0
+  },
+  "planning": {
+    "mode": "speed_profile_selection",
+    "candidate_count": 5,
+    "selected_profile_index": 3,
+    "speed_limit_mps": null
+  }
+}

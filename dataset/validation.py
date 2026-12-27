@@ -32,6 +32,7 @@ def validate_manifests(
     scene_owner: dict[str, str] = {}
     id_owner: dict[str, str] = {}
     summaries: dict[str, Any] = {}
+    dataset_root = resolve_project_path(config.data.root)
     for split in splits:
         path = resolve_project_path(getattr(config.data, f"{split}_manifest"))
         records = (FrameRecord.from_dict(value) for value in iter_jsonl(path))
@@ -41,7 +42,7 @@ def validate_manifests(
         annotated = 0
         scenes = set()
         for record in tqdm(
-            records, desc=f"Checking {split} images", unit="image", disable=not show_progress
+            records, desc=f"Checking {split} records", unit="record", mininterval=1, disable=not show_progress
         ):
             record_count += 1
             prefix = f"{split}:{record.id}"
@@ -77,6 +78,7 @@ def validate_manifests(
                 ego.acceleration_mps2, ego.yaw_rate_rps,
             )) or sum(value * value for value in ego.rotation_global) < 1e-12:
                 errors.append(f"{prefix}: invalid ego pose or motion state")
+            sizes = {}
             paths = [record.image_path]
             if config.data.cameras:
                 paths = []
@@ -89,13 +91,20 @@ def validate_manifests(
                     if abs(features[-1]) > config.data.max_camera_time_skew_seconds:
                         errors.append(f"{prefix}: excessive timestamp offset for {camera}")
                     paths.append(view["image_path"])
+                    sizes[view["image_path"]] = view["width"], view["height"]
+            seen = set()
             for relative in paths:
-                image = resolve_manifest_asset(relative, path, resolve_project_path(config.data.root))
+                image = resolve_manifest_asset(relative, path, dataset_root)
+                if image in seen:
+                    errors.append(f"{prefix}: duplicate camera image: {image}")
+                seen.add(image)
                 if not image.is_file() or image.stat().st_size == 0:
                     errors.append(f"{prefix}: missing or empty image: {image}")
                 elif check_images:
                     try:
                         with Image.open(image) as source:
+                            if relative in sizes and source.size != sizes[relative]:
+                                errors.append(f"{prefix}: image dimensions differ from calibration: {image}")
                             source.convert("RGB").load()
                     except (OSError, ValueError) as error:
                         errors.append(f"{prefix}: unreadable image: {error}")
@@ -133,7 +142,7 @@ def validate_manifests(
         if not record_count:
             errors.append(f"{split}: empty manifest: {path}")
     if require_full_corpus and config.data.version == "v1.0-trainval":
-        scene_path = resolve_project_path(config.data.root) / config.data.version / "scene.json"
+        scene_path = dataset_root / config.data.version / "scene.json"
         official_scenes = {row["token"] for row in json.loads(scene_path.read_text(encoding="utf-8"))}
         if len(official_scenes) != 850:
             errors.append(f"trainval metadata has {len(official_scenes)} scenes; expected 850")
